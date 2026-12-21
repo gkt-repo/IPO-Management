@@ -12,6 +12,8 @@ class ApiConstants {
   static const String login = '/api/auth/login';
   static const String register = '/api/auth/register';
   static const String forgotPasswordHint = '/api/auth/forgot-password-hint';
+  static const String forgotPassword = '/api/auth/forgot-password';
+  static const String resetPassword = '/api/auth/reset-password';
   static const String me = '/api/auth/me';
 
   // PAN endpoints

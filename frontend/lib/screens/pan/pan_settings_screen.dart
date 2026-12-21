@@ -3,9 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/models/pan_model.dart';
+import '../../core/utils/formatters.dart';
 import '../../providers/auth_provider.dart';
-import '../../providers/pan_provider.dart';
 import '../../providers/ipo_provider.dart';
+import '../../providers/pan_provider.dart';
 import '../../providers/refresh_job_provider.dart';
 
 class PanSettingsScreen extends ConsumerStatefulWidget {
@@ -37,6 +38,7 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
   }
 
   Future<void> _submitAddPan() async {
+    FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
     if (!_consentChecked) {
@@ -117,10 +119,27 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
   }
 
   void _showDeleteDialog(SavedPanModel pan) {
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete Saved PAN?'),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: AppColors.errorLight,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                Icons.delete_outline_rounded,
+                color: AppColors.error,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Expanded(child: Text('Delete Saved PAN?')),
+          ],
+        ),
         content: Text(
           'This will permanently delete ${pan.displayName} and its allotment history. Other saved PANs will remain unaffected.',
         ),
@@ -132,11 +151,12 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.error,
-              foregroundColor: Colors.white,
+              minimumSize: const Size(0, 42),
             ),
             onPressed: () async {
               Navigator.of(ctx).pop();
-              final success = await ref.read(panProvider.notifier).deletePan(pan.id);
+              final success =
+                  await ref.read(panProvider.notifier).deletePan(pan.id);
               if (!mounted) return;
               if (success) {
                 final remainingPans = ref.read(panProvider).pans;
@@ -148,7 +168,6 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text('Saved PAN deleted permanently.'),
-                    backgroundColor: AppColors.neutral,
                   ),
                 );
               } else {
@@ -174,21 +193,47 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
         ? pan.label!.trim()
         : 'PAN Card #${index + 1}';
 
-    return Card(
-      elevation: 0,
+    return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: AppColors.border),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [
+            AppColors.primaryDark,
+            AppColors.primary,
+            Color(0xFF1A3E8C),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primary.withValues(alpha: 0.2),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
-      color: Colors.white,
       child: Padding(
-        padding: const EdgeInsets.all(16.0),
+        padding: const EdgeInsets.fromLTRB(16, 14, 10, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.credit_card_rounded,
+                    size: 16,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Row(
                     children: [
@@ -197,8 +242,8 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                           title,
                           style: const TextStyle(
                             fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -207,27 +252,31 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 7,
-                          vertical: 3,
+                          vertical: 2.5,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.success.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(6),
+                          color: AppColors.emerald.withValues(alpha: 0.22),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: AppColors.emerald.withValues(alpha: 0.5),
+                          ),
                         ),
                         child: const Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
-                              Icons.check_circle,
-                              size: 12,
-                              color: AppColors.success,
+                              Icons.check_circle_rounded,
+                              size: 11,
+                              color: AppColors.emerald,
                             ),
                             SizedBox(width: 4),
                             Text(
                               'ACTIVE',
                               style: TextStyle(
-                                color: AppColors.success,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.4,
                               ),
                             ),
                           ],
@@ -238,38 +287,57 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                 ),
                 IconButton(
                   tooltip: 'Edit label',
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.edit_outlined,
                     size: 19,
-                    color: AppColors.textSecondary,
+                    color: Colors.white.withValues(alpha: 0.85),
                   ),
                   onPressed: () => _showEditLabelDialog(pan),
                 ),
                 IconButton(
                   tooltip: 'Delete PAN',
                   icon: const Icon(
-                    Icons.delete_outline,
+                    Icons.delete_outline_rounded,
                     size: 20,
-                    color: AppColors.error,
+                    color: Color(0xFFFCA5A5),
                   ),
                   onPressed: () => _showDeleteDialog(pan),
                 ),
               ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 14),
             Text(
               pan.panMasked,
               style: const TextStyle(
                 fontSize: 22,
-                letterSpacing: 2.5,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
+                letterSpacing: 3.0,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+                fontFeatures: tabularFigures,
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              'Stored securely • Consent granted${pan.checksCount > 0 ? ' • ${pan.checksCount} tracked IPO${pan.checksCount == 1 ? '' : 's'}' : ''}',
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Icon(
+                  Icons.lock_outline_rounded,
+                  size: 12.5,
+                  color: Colors.white.withValues(alpha: 0.7),
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    'AES-256-GCM encrypted${pan.checksCount > 0 ? ' • ${pan.checksCount} tracked IPO${pan.checksCount == 1 ? '' : 's'}' : ''}',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: Colors.white.withValues(alpha: 0.75),
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: tabularFigures,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -280,6 +348,7 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final panState = ref.watch(panProvider);
+    final authUser = ref.watch(authProvider).user;
 
     return PopScope(
       canPop: false,
@@ -295,10 +364,8 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
         backgroundColor: AppColors.background,
         appBar: AppBar(
           title: const Text('PANs & Account Settings'),
-          backgroundColor: AppColors.primary,
-          foregroundColor: Colors.white,
           leading: IconButton(
-            icon: const Icon(Icons.arrow_back),
+            icon: const Icon(Icons.arrow_back_rounded),
             onPressed: () {
               if (context.canPop()) {
                 context.pop();
@@ -309,44 +376,53 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
           ),
         ),
         body: SingleChildScrollView(
-          padding: const EdgeInsets.all(20.0),
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Informational Card
+              // Security Info Banner
               Container(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(15),
                 decoration: BoxDecoration(
-                  color: Colors.blue.shade50,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.blue.shade200),
+                  color: AppColors.infoLight.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: AppColors.accent.withValues(alpha: 0.22),
+                  ),
                 ),
-                child: const Row(
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      Icons.shield_outlined,
-                      color: AppColors.accent,
-                      size: 28,
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.shield_outlined,
+                        color: AppColors.accent,
+                        size: 22,
+                      ),
                     ),
-                    SizedBox(width: 12),
-                    Expanded(
+                    const SizedBox(width: 12),
+                    const Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             'Multi-PAN Encrypted Storage',
                             style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14.5,
                               color: AppColors.primary,
                             ),
                           ),
                           SizedBox(height: 4),
                           Text(
-                            'Add and manage multiple PAN cards (e.g. family members or HUF) to track IPO applications and allotments together. Each PAN is protected with authenticated AES-256-GCM encryption at rest and never logged.',
+                            'Add multiple PAN cards (family members or HUF) to track IPO applications and allotments together. Each PAN is protected with AES-256-GCM encryption at rest and never logged.',
                             style: TextStyle(
-                              fontSize: 13,
+                              fontSize: 12.5,
                               color: AppColors.textSecondary,
                               height: 1.4,
                             ),
@@ -357,18 +433,21 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 22),
 
-              // Saved PAN Cards List
+              // Saved PAN Cards Header
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Saved PAN Cards (${panState.pans.length})',
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
+                  Expanded(
+                    child: Text(
+                      'Saved PAN Cards (${panState.pans.length})',
+                      style: const TextStyle(
+                        fontSize: 17.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                        letterSpacing: -0.3,
+                        fontFeatures: tabularFigures,
+                      ),
                     ),
                   ),
                   if (panState.hasPan)
@@ -380,7 +459,7 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                         context.go('/dashboard');
                       },
                       icon: const Icon(Icons.dashboard_outlined, size: 16),
-                      label: const Text('View Dashboard'),
+                      label: const Text('Dashboard'),
                     ),
                 ],
               ),
@@ -388,39 +467,46 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
 
               if (panState.isLoading && panState.pans.isEmpty)
                 const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
+                  padding: EdgeInsets.symmetric(vertical: 28),
                   child: Center(child: CircularProgressIndicator()),
                 )
               else if (panState.pans.isEmpty)
                 Container(
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(16),
                     border: Border.all(color: AppColors.border),
                   ),
-                  child: const Column(
+                  child: Column(
                     children: [
-                      Icon(
-                        Icons.credit_card_off_outlined,
-                        size: 36,
-                        color: AppColors.textSecondary,
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: const BoxDecoration(
+                          color: AppColors.neutralLight,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.credit_card_off_outlined,
+                          size: 28,
+                          color: AppColors.textSecondary,
+                        ),
                       ),
-                      SizedBox(height: 10),
-                      Text(
+                      const SizedBox(height: 12),
+                      const Text(
                         'No PAN cards added yet',
                         style: TextStyle(
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w700,
                           fontSize: 15,
                           color: AppColors.textPrimary,
                         ),
                       ),
-                      SizedBox(height: 4),
-                      Text(
+                      const SizedBox(height: 4),
+                      const Text(
                         'Add your first PAN card below to begin automated allotment tracking.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: 12.5,
                           color: AppColors.textSecondary,
                         ),
                       ),
@@ -433,197 +519,259 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                   (i) => _buildSavedPanCard(panState.pans[i], i),
                 ),
 
-              const SizedBox(height: 24),
-              Text(
-                panState.hasPan ? 'Add Another PAN Card' : 'Add Your PAN Card',
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Enter a 10-character Indian PAN and an optional label to identify whose PAN it is.',
-                style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-              ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
 
-              // Add PAN Form
-              Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TextFormField(
-                      controller: _labelController,
-                      maxLength: 40,
-                      textCapitalization: TextCapitalization.words,
-                      decoration: InputDecoration(
-                        labelText: 'Holder Label (Optional)',
-                        hintText: 'e.g. Self, Mom, Spouse',
-                        prefixIcon: const Icon(Icons.badge_outlined),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        filled: true,
-                        fillColor: Colors.white,
-                        counterText: '',
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    TextFormField(
-                      controller: _panController,
-                      textCapitalization: TextCapitalization.characters,
-                      maxLength: 10,
-                      decoration: InputDecoration(
-                        labelText: 'Permanent Account Number (PAN)',
-                        hintText: 'e.g. ABCDE1234F',
-                        prefixIcon: const Icon(Icons.credit_card_outlined),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        filled: true,
-                        fillColor: Colors.white,
-                        counterText: '',
-                      ),
-                      validator: (val) {
-                        if (val == null || val.trim().isEmpty) {
-                          return 'PAN is required';
-                        }
-                        final regex = RegExp(
-                          r'^[A-Z]{5}[0-9]{4}[A-Z]{1}$',
-                          caseSensitive: false,
-                        );
-                        if (!regex.hasMatch(val.trim())) {
-                          return 'Invalid PAN format. Expected: 5 letters, 4 digits, 1 letter';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Consent Checkbox
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Checkbox(
-                            value: _consentChecked,
-                            activeColor: AppColors.accent,
-                            onChanged: (val) {
-                              setState(() {
-                                _consentChecked = val ?? false;
-                              });
-                            },
+              // Add PAN Form Card
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          panState.hasPan
+                              ? 'Add Another PAN Card'
+                              : 'Add Your PAN Card',
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary,
+                            letterSpacing: -0.3,
                           ),
-                          Expanded(
-                            child: GestureDetector(
-                              onTap: () {
-                                setState(() {
-                                  _consentChecked = !_consentChecked;
-                                });
-                              },
-                              child: const Padding(
-                                padding: EdgeInsets.only(top: 8.0, right: 8.0),
-                                child: Text(
-                                  'I explicitly consent to storing this PAN securely to check and display IPO allotment status from official registrars.',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.textPrimary,
-                                    height: 1.3,
-                                  ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Enter a 10-character Indian PAN and an optional label.',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+
+                        TextFormField(
+                          controller: _labelController,
+                          maxLength: 40,
+                          textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(
+                            labelText: 'Holder Label (Optional)',
+                            hintText: 'e.g. Self, Mom, Spouse',
+                            prefixIcon: Icon(Icons.badge_outlined, size: 20),
+                            counterText: '',
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: _panController,
+                          builder: (context, value, _) {
+                            final text = value.text.trim().toUpperCase();
+                            final isValid = indianPanRegex.hasMatch(text);
+                            return TextFormField(
+                              controller: _panController,
+                              textCapitalization: TextCapitalization.characters,
+                              textInputAction: TextInputAction.done,
+                              inputFormatters: [UpperCaseTextFormatter()],
+                              maxLength: 10,
+                              onFieldSubmitted: (_) =>
+                                  panState.isLoading ? null : _submitAddPan(),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 1.2,
+                                fontFeatures: tabularFigures,
+                              ),
+                              decoration: InputDecoration(
+                                labelText: 'Permanent Account Number (PAN)',
+                                hintText: 'ABCDE1234F',
+                                prefixIcon: const Icon(
+                                  Icons.credit_card_outlined,
+                                  size: 20,
                                 ),
+                                suffixIcon: text.isEmpty
+                                    ? null
+                                    : isValid
+                                    ? const Icon(
+                                        Icons.check_circle_rounded,
+                                        color: AppColors.success,
+                                        size: 20,
+                                      )
+                                    : Padding(
+                                        padding: const EdgeInsets.only(
+                                          right: 12,
+                                        ),
+                                        child: Align(
+                                          widthFactor: 1,
+                                          alignment: Alignment.centerRight,
+                                          child: Text(
+                                            '${text.length}/10',
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.textTertiary,
+                                              fontFeatures: tabularFigures,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                counterText: '',
+                              ),
+                              validator: (val) {
+                                if (val == null || val.trim().isEmpty) {
+                                  return 'PAN is required';
+                                }
+                                if (!indianPanRegex
+                                    .hasMatch(val.trim().toUpperCase())) {
+                                  return 'Expected format: 5 letters, 4 digits, 1 letter';
+                                }
+                                return null;
+                              },
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Tappable Consent Card
+                        Material(
+                          color: _consentChecked
+                              ? AppColors.infoLight.withValues(alpha: 0.45)
+                              : AppColors.surfaceSubtle,
+                          borderRadius: BorderRadius.circular(12),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => setState(
+                              () => _consentChecked = !_consentChecked,
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.fromLTRB(4, 6, 12, 6),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: _consentChecked
+                                      ? AppColors.accent.withValues(alpha: 0.4)
+                                      : AppColors.border,
+                                ),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Checkbox(
+                                    value: _consentChecked,
+                                    activeColor: AppColors.accent,
+                                    onChanged: (val) {
+                                      setState(() {
+                                        _consentChecked = val ?? false;
+                                      });
+                                    },
+                                  ),
+                                  const Expanded(
+                                    child: Text(
+                                      'I explicitly consent to storing this PAN securely to check and display IPO allotment status from official registrars.',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.textPrimary,
+                                        height: 1.35,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
+                        ),
+                        const SizedBox(height: 18),
 
-                    ElevatedButton.icon(
-                      onPressed: panState.isLoading ? null : _submitAddPan,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                        ElevatedButton.icon(
+                          onPressed: panState.isLoading ? null : _submitAddPan,
+                          icon: panState.isLoading
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.add_card_rounded, size: 19),
+                          label: Text(
+                            panState.isLoading
+                                ? 'Saving...'
+                                : 'Add PAN Securely',
+                          ),
                         ),
-                      ),
-                      icon: panState.isLoading
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.add_card),
-                      label: Text(
-                        panState.isLoading ? 'Saving...' : 'Add PAN Securely',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
+              const SizedBox(height: 18),
 
-              const SizedBox(height: 28),
-
-              // Account & Session Section
+              // Account & Session Card
               Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: const BorderSide(color: AppColors.border),
-                ),
-                color: Colors.white,
                 child: Padding(
-                  padding: const EdgeInsets.all(16.0),
+                  padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
                         'Account & Session',
                         style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
                           color: AppColors.textPrimary,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      if (ref.watch(authProvider).user?.email != null) ...[
+                      const SizedBox(height: 12),
+                      if (authUser != null) ...[
                         Row(
                           children: [
-                            const Icon(
-                              Icons.email_outlined,
-                              size: 16,
-                              color: AppColors.textSecondary,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
+                            Container(
+                              width: 42,
+                              height: 42,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: AppColors.primary.withValues(alpha: 0.1),
+                                shape: BoxShape.circle,
+                              ),
                               child: Text(
-                                ref.watch(authProvider).user!.email,
+                                ((authUser.fullName?.trim().isNotEmpty == true
+                                            ? authUser.fullName!.trim()
+                                            : authUser.email)[0])
+                                    .toUpperCase(),
                                 style: const TextStyle(
-                                  fontSize: 13,
-                                  color: AppColors.textSecondary,
+                                  color: AppColors.primary,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 16,
                                 ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (authUser.fullName?.trim().isNotEmpty ==
+                                      true)
+                                    Text(
+                                      authUser.fullName!.trim(),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 14,
+                                        color: AppColors.textPrimary,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  Text(
+                                    authUser.email,
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
                               ),
                             ),
                           ],
@@ -635,17 +783,32 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             foregroundColor: AppColors.error,
-                            side: const BorderSide(color: AppColors.error),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
+                            side: BorderSide(
+                              color: AppColors.error.withValues(alpha: 0.45),
                             ),
                           ),
                           onPressed: () {
-                            showDialog(
+                            showDialog<void>(
                               context: context,
                               builder: (ctx) => AlertDialog(
-                                title: const Text('Sign Out?'),
+                                title: Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.errorLight,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: const Icon(
+                                        Icons.logout_rounded,
+                                        color: AppColors.error,
+                                        size: 20,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    const Expanded(child: Text('Sign Out?')),
+                                  ],
+                                ),
                                 content: const Text(
                                   'Are you sure you want to sign out of your account?',
                                 ),
@@ -657,7 +820,7 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                                   ElevatedButton(
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: AppColors.error,
-                                      foregroundColor: Colors.white,
+                                      minimumSize: const Size(0, 42),
                                     ),
                                     onPressed: () async {
                                       Navigator.of(ctx).pop();
@@ -674,11 +837,8 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                               ),
                             );
                           },
-                          icon: const Icon(Icons.logout, size: 18),
-                          label: const Text(
-                            'Log Out',
-                            style: TextStyle(fontWeight: FontWeight.bold),
-                          ),
+                          icon: const Icon(Icons.logout_rounded, size: 18),
+                          label: const Text('Log Out'),
                         ),
                       ),
                     ],
@@ -722,6 +882,12 @@ class _EditPanLabelDialogState extends State<_EditPanLabelDialog> {
     super.dispose();
   }
 
+  void _save() {
+    final nextLabel = _controller.text.trim();
+    Navigator.of(context).pop();
+    widget.onSave(nextLabel);
+  }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
@@ -730,10 +896,13 @@ class _EditPanLabelDialogState extends State<_EditPanLabelDialog> {
         controller: _controller,
         maxLength: 40,
         autofocus: true,
-        decoration: InputDecoration(
+        textCapitalization: TextCapitalization.words,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _save(),
+        decoration: const InputDecoration(
           labelText: 'Holder Name / Label',
           hintText: 'e.g. Self, Mom, Spouse',
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+          prefixIcon: Icon(Icons.badge_outlined, size: 20),
         ),
       ),
       actions: [
@@ -742,15 +911,8 @@ class _EditPanLabelDialogState extends State<_EditPanLabelDialog> {
           child: const Text('Cancel'),
         ),
         ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.primary,
-            foregroundColor: Colors.white,
-          ),
-          onPressed: () {
-            final nextLabel = _controller.text.trim();
-            Navigator.of(context).pop();
-            widget.onSave(nextLabel);
-          },
+          style: ElevatedButton.styleFrom(minimumSize: const Size(0, 42)),
+          onPressed: _save,
           child: const Text('Save'),
         ),
       ],

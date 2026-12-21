@@ -1,0 +1,252 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+import '../constants/app_colors.dart';
+import '../models/ipo_model.dart';
+
+const List<FontFeature> tabularFigures = [FontFeature.tabularFigures()];
+
+final NumberFormat _inr0 = NumberFormat.currency(
+  locale: 'en_IN',
+  symbol: '₹',
+  decimalDigits: 0,
+);
+
+final NumberFormat _inr2 = NumberFormat.currency(
+  locale: 'en_IN',
+  symbol: '₹',
+  decimalDigits: 2,
+);
+
+String formatInr(num value, {int decimals = 0}) {
+  return decimals == 0 ? _inr0.format(value) : _inr2.format(value);
+}
+
+String formatSignedInr(num value, {int decimals = 0}) {
+  final prefix = value >= 0 ? '+' : '-';
+  return '$prefix${formatInr(value.abs(), decimals: decimals)}';
+}
+
+String formatRegistrar(String? raw) {
+  final value = (raw ?? '').trim();
+  if (value.isEmpty) return 'Registrar';
+  switch (value.toUpperCase()) {
+    case 'KFINTECH':
+    case 'KFIN':
+    case 'KARVY':
+      return 'KFintech';
+    case 'MUFG_INTIME':
+    case 'MUFG':
+    case 'LINKINTIME':
+    case 'LINK_INTIME':
+      return 'MUFG Intime';
+    case 'BIGSHARE':
+      return 'Bigshare';
+    case 'MAASHITLA':
+      return 'Maashitla';
+    case 'SKYLINE':
+      return 'Skyline';
+    case 'CAMEO':
+      return 'Cameo';
+    case 'PURVA':
+      return 'Purva';
+    case 'CDSL':
+      return 'CDSL';
+    case 'NSDL':
+      return 'NSDL';
+    case 'UNKNOWN':
+      return 'Unknown';
+    default:
+      return value
+          .split(RegExp(r'[_\s-]+'))
+          .where((part) => part.isNotEmpty)
+          .map(
+            (part) =>
+                part[0].toUpperCase() +
+                (part.length > 1 ? part.substring(1).toLowerCase() : ''),
+          )
+          .join(' ');
+  }
+}
+
+({Color fg, Color bg, Color border, IconData icon}) statusVisuals(
+  AllotmentStatusEnum status,
+) {
+  return switch (status) {
+    AllotmentStatusEnum.allotted => (
+      fg: AppColors.success,
+      bg: AppColors.successLight,
+      border: AppColors.success.withValues(alpha: 0.28),
+      icon: Icons.check_circle_rounded,
+    ),
+    AllotmentStatusEnum.notAllotted => (
+      fg: AppColors.neutral,
+      bg: AppColors.neutralLight,
+      border: AppColors.neutral.withValues(alpha: 0.22),
+      icon: Icons.cancel_rounded,
+    ),
+    AllotmentStatusEnum.pending => (
+      fg: AppColors.warning,
+      bg: AppColors.warningLight,
+      border: AppColors.warningBright.withValues(alpha: 0.28),
+      icon: Icons.schedule_rounded,
+    ),
+    AllotmentStatusEnum.lookupFailed => (
+      fg: AppColors.error,
+      bg: AppColors.errorLight,
+      border: AppColors.error.withValues(alpha: 0.26),
+      icon: Icons.error_outline_rounded,
+    ),
+    AllotmentStatusEnum.notSupported => (
+      fg: AppColors.info,
+      bg: AppColors.infoLight,
+      border: AppColors.info.withValues(alpha: 0.26),
+      icon: Icons.info_outline_rounded,
+    ),
+    AllotmentStatusEnum.notApplied => (
+      fg: AppColors.textSecondary,
+      bg: AppColors.neutralLight,
+      border: AppColors.border,
+      icon: Icons.remove_circle_outline_rounded,
+    ),
+  };
+}
+
+String formatBiddingLabel(IpoItemModel ipo, {DateTime? now}) {
+  final current = now ?? DateTime.now();
+  final lifecycle = ipo.lifecycleAt(current);
+  final date = lifecycle == IpoLifecycle.upcoming ? ipo.opensAt : ipo.closesAt;
+  if (date == null) {
+    return lifecycle == IpoLifecycle.closed
+        ? 'Bidding closed'
+        : 'Dates unavailable';
+  }
+  final istDate = inIndia(date);
+  final istNow = inIndia(current);
+  final dateDay = DateTime.utc(istDate.year, istDate.month, istDate.day);
+  final nowDay = DateTime.utc(istNow.year, istNow.month, istNow.day);
+  final dayDiff = dateDay.difference(nowDay).inDays;
+
+  final timeStr = DateFormat('h:mm a').format(istDate);
+  if (lifecycle == IpoLifecycle.closed) {
+    return 'Closed ${DateFormat('d MMM yyyy').format(istDate)}';
+  }
+  final verb = lifecycle == IpoLifecycle.upcoming ? 'Opens' : 'Closes';
+  if (dayDiff == 0) {
+    return '$verb today, $timeStr IST';
+  }
+  if (dayDiff == 1) {
+    return '$verb tomorrow, $timeStr IST';
+  }
+  return '$verb ${DateFormat('d MMM, h:mm a').format(istDate)} IST';
+}
+
+String? formatUrgencyCue(IpoItemModel ipo, {DateTime? now}) {
+  final current = now ?? DateTime.now();
+  final lifecycle = ipo.lifecycleAt(current);
+  if (lifecycle == IpoLifecycle.open && ipo.closesAt != null) {
+    final istClose = inIndia(ipo.closesAt!);
+    final istNow = inIndia(current);
+    final dayDiff = DateTime.utc(istClose.year, istClose.month, istClose.day)
+        .difference(DateTime.utc(istNow.year, istNow.month, istNow.day))
+        .inDays;
+    if (dayDiff == 0) return 'Last day';
+    if (dayDiff == 1) return '1d left';
+    if (dayDiff > 1 && dayDiff <= 7) return '${dayDiff}d left';
+  }
+  if (lifecycle == IpoLifecycle.upcoming && ipo.opensAt != null) {
+    final istOpen = inIndia(ipo.opensAt!);
+    final istNow = inIndia(current);
+    final dayDiff = DateTime.utc(istOpen.year, istOpen.month, istOpen.day)
+        .difference(DateTime.utc(istNow.year, istNow.month, istNow.day))
+        .inDays;
+    if (dayDiff == 0) return 'Today';
+    if (dayDiff == 1) return 'Tomorrow';
+    if (dayDiff > 1 && dayDiff <= 14) return 'In ${dayDiff}d';
+  }
+  return null;
+}
+
+String formatDateShort(DateTime date) {
+  return DateFormat('d MMM').format(inIndia(date));
+}
+
+String formatDateFull(DateTime date) {
+  return DateFormat('d MMM yyyy').format(inIndia(date));
+}
+
+String companyMonogram(String name) {
+  final skip = {
+    'LIMITED',
+    'LTD',
+    'PRIVATE',
+    'PVT',
+    'INDIA',
+    'INDIAN',
+    'OF',
+    'AND',
+    'THE',
+    '&',
+    'CO',
+    'COMPANY',
+    'CORP',
+    'CORPORATION',
+    'PLC',
+    'LLP',
+  };
+  final words = name
+      .toUpperCase()
+      .replaceAll(RegExp(r'[^A-Z0-9\s]'), ' ')
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty && !skip.contains(w))
+      .toList();
+  if (words.isEmpty) {
+    final clean = name.trim();
+    return clean.isEmpty ? 'IP' : clean.substring(0, clean.length.clamp(1, 2)).toUpperCase();
+  }
+  if (words.length == 1) {
+    final w = words.first;
+    return w.substring(0, w.length.clamp(1, 2));
+  }
+  return '${words[0][0]}${words[1][0]}';
+}
+
+const List<Color> _avatarPalette = [
+  Color(0xFF1E3A8A), // Navy
+  Color(0xFF0F766E), // Teal
+  Color(0xFF4338CA), // Indigo
+  Color(0xFF0369A1), // Sky
+  Color(0xFF1D4ED8), // Blue
+  Color(0xFF6D28D9), // Violet
+  Color(0xFF047857), // Emerald
+  Color(0xFF334155), // Slate
+];
+
+Color companyAvatarColor(String seed) {
+  var hash = 0;
+  for (var i = 0; i < seed.length; i++) {
+    hash = ((hash * 31) + seed.codeUnitAt(i)) & 0x7fffffff;
+  }
+  return _avatarPalette[hash % _avatarPalette.length];
+}
+
+String extractHost(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null || uri.host.isEmpty) return url;
+  return uri.host;
+}
+
+class UpperCaseTextFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    return newValue.copyWith(
+      text: newValue.text.toUpperCase(),
+      selection: newValue.selection,
+    );
+  }
+}
+
+final RegExp indianPanRegex = RegExp(r'^[A-Z]{5}[0-9]{4}[A-Z]{1}$');

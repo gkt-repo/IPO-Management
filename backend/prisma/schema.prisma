@@ -40,13 +40,29 @@ model User {
   fullName     String?
   passwordHint String?
   role         Role          @default(USER)
+  tokenVersion Int           @default(0)
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
-  savedPans    SavedPan[]
-  refreshJobs  RefreshJob[]
+  savedPans         SavedPan[]
+  refreshJobs       RefreshJob[]
+  passwordResetOtps PasswordResetOtp[]
 
   @@map("users")
+}
+
+model PasswordResetOtp {
+  id             String    @id @default(uuid())
+  userId         String
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  otpHash        String
+  failedAttempts Int       @default(0)
+  expiresAt      DateTime
+  consumedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([userId, expiresAt])
+  @@map("password_reset_otps")
 }
 
 model SavedPan {

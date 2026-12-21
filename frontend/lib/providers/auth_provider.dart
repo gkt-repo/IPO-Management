@@ -191,6 +191,66 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
+  Future<({bool success, String message})> requestPasswordResetOtp(
+    String email,
+  ) async {
+    try {
+      final res = await _apiClient.dio.post(
+        ApiConstants.forgotPassword,
+        data: {'email': email.trim().toLowerCase()},
+      );
+      final message =
+          res.data['message'] as String? ??
+          'If an account matches that email, a 6-digit verification code has been sent.';
+      return (success: res.data['success'] == true, message: message);
+    } on DioException catch (e) {
+      final msg =
+          e.response?.data?['message'] ?? 'Unable to send verification code.';
+      return (
+        success: false,
+        message: msg is List ? msg.join(', ') : msg.toString(),
+      );
+    } catch (_) {
+      return (
+        success: false,
+        message: 'Connection error. Please try again.',
+      );
+    }
+  }
+
+  Future<({bool success, String message})> resetPassword({
+    required String email,
+    required String otp,
+    required String newPassword,
+  }) async {
+    try {
+      final res = await _apiClient.dio.post(
+        ApiConstants.resetPassword,
+        data: {
+          'email': email.trim().toLowerCase(),
+          'otp': otp.trim(),
+          'newPassword': newPassword,
+        },
+      );
+      final message =
+          res.data['message'] as String? ??
+          'Password updated successfully. Please sign in.';
+      return (success: res.data['success'] == true, message: message);
+    } on DioException catch (e) {
+      final msg =
+          e.response?.data?['message'] ?? 'Unable to reset password.';
+      return (
+        success: false,
+        message: msg is List ? msg.join(', ') : msg.toString(),
+      );
+    } catch (_) {
+      return (
+        success: false,
+        message: 'Connection error. Please try again.',
+      );
+    }
+  }
+
   Future<void> logout() async {
     _operation++;
     final userId = ref.read(accountSessionProvider).userId;
