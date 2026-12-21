@@ -30,6 +30,9 @@ type CheckLike = {
 @Injectable()
 export class IpoService implements OnModuleInit {
   private readonly logger = new Logger(IpoService.name);
+  private registrarSyncInFlight?: Promise<void>;
+  private lastRegistrarSyncAt = 0;
+  private readonly REGISTRAR_SYNC_TTL_MS = 5 * 60_000;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -48,7 +51,7 @@ export class IpoService implements OnModuleInit {
     // Start schedule refresh independently of registrar availability. Identity
     // discovery follows it to avoid duplicate records; then sync listed prices.
     this.catalogueService.start()
-      .then(() => this.syncDynamicCatalogues())
+      .then(() => this.syncDynamicCataloguesIfDue(true))
       .then(() => this.marketPriceService.syncListingPrices())
       .catch((err) => this.logger.warn(`Initial catalogue sync: ${err.message}`));
   }
@@ -88,6 +91,16 @@ export class IpoService implements OnModuleInit {
     return Math.max(...nums);
   }
 
+  syncDynamicCataloguesIfDue(force = false): Promise<void> {
+    if (this.registrarSyncInFlight) return this.registrarSyncInFlight;
+    if (!force && Date.now() - this.lastRegistrarSyncAt < this.REGISTRAR_SYNC_TTL_MS) {
+      return Promise.resolve();
+    }
+    this.registrarSyncInFlight = this.syncDynamicCatalogues()
+      .finally(() => { this.registrarSyncInFlight = undefined; });
+    return this.registrarSyncInFlight;
+  }
+
   /**
    * Dynamically fetch live IPO catalogues from KFintech and MUFG Intime portals.
    */
@@ -98,6 +111,9 @@ export class IpoService implements OnModuleInit {
     ]);
 
     const allDiscovered = [...mufgIpos, ...kfinIpos];
+    if (allDiscovered.length > 0) {
+      this.lastRegistrarSyncAt = Date.now();
+    }
     const existing = await this.prisma.iPO.findMany();
 
     for (const item of allDiscovered) {
@@ -637,22 +653,39 @@ export class IpoService implements OnModuleInit {
       }),
     ]);
 
-    const perPanStats = new Map<string, { allottedCount: number; pendingCount: number; lastScanAt: Date | null }>();
+    const perPanStats = new Map<
+      string,
+      {
+        allottedCount: number;
+        notAllottedCount: number;
+        pendingCount: number;
+        lastScanAt: Date | null;
+      }
+    >();
     for (const pan of allPans) {
-      perPanStats.set(pan.id, { allottedCount: 0, pendingCount: 0, lastScanAt: null });
+      perPanStats.set(pan.id, {
+        allottedCount: 0,
+        notAllottedCount: 0,
+        pendingCount: 0,
+        lastScanAt: null,
+      });
     }
 
     let allottedCount = 0;
+    let notAllottedCount = 0;
     let pendingCount = 0;
     let lastScanAt: Date | null = null;
 
     for (const check of allChecks) {
       const stat = perPanStats.get(check.savedPanId);
       const isAllotted = check.status === AllotmentStatus.ALLOTTED;
-      const isPending = check.hasApplied && !isAllotted;
+      const isNotAllotted =
+        check.hasApplied && check.status === AllotmentStatus.NOT_ALLOTTED;
+      const isPending = check.hasApplied && !isAllotted && !isNotAllotted;
 
       if (stat) {
         if (isAllotted) stat.allottedCount++;
+        else if (isNotAllotted) stat.notAllottedCount++;
         else if (isPending) stat.pendingCount++;
         if (check.checkedAt && (!stat.lastScanAt || check.checkedAt > stat.lastScanAt)) {
           stat.lastScanAt = check.checkedAt;
@@ -661,6 +694,7 @@ export class IpoService implements OnModuleInit {
 
       if (targetSet.has(check.savedPanId)) {
         if (isAllotted) allottedCount++;
+        else if (isNotAllotted) notAllottedCount++;
         else if (isPending) pendingCount++;
         if (check.checkedAt && (!lastScanAt || check.checkedAt > lastScanAt)) {
           lastScanAt = check.checkedAt;
@@ -675,6 +709,7 @@ export class IpoService implements OnModuleInit {
         label: pan.label,
         panMasked: pan.panMasked,
         allottedCount: stat.allottedCount,
+        notAllottedCount: stat.notAllottedCount,
         pendingCount: stat.pendingCount,
         lastScanAt: stat.lastScanAt,
       };
@@ -696,11 +731,11 @@ export class IpoService implements OnModuleInit {
       panSummaries,
       counts: {
         allotted: allottedCount,
-        notAllotted: 0,
+        notAllotted: notAllottedCount,
         pending: pendingCount,
         lookupFailed: 0,
         notSupported: 0,
-        total: allottedCount + pendingCount,
+        total: allottedCount + notAllottedCount + pendingCount,
       },
       lastScanAt,
       activeJob: activeJob

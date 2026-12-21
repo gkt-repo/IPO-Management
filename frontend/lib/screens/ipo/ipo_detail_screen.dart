@@ -155,8 +155,9 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
         fg = AppColors.warning;
         icon = Icons.hourglass_top_rounded;
         title = 'Allotment Pending';
-        sub =
-            'Allotment result is not confirmed yet. Verify it on the registrar portal.';
+        sub = _diagnosticMessage?.trim().isNotEmpty == true
+            ? _diagnosticMessage!
+            : 'Allotment result is not confirmed yet. Verify it on the registrar portal.';
         break;
       case AllotmentStatusEnum.lookupFailed:
         bg = AppColors.error.withValues(alpha: 0.12);
@@ -377,14 +378,19 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                                 ],
                               ),
                               if (check.diagnosticMessage != null &&
-                                  check.status ==
-                                      AllotmentStatusEnum.lookupFailed) ...[
+                                  (check.status ==
+                                          AllotmentStatusEnum.lookupFailed ||
+                                      check.status ==
+                                          AllotmentStatusEnum.pending)) ...[
                                 const SizedBox(height: 4),
                                 Text(
                                   check.diagnosticMessage!,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11,
-                                    color: AppColors.error,
+                                    color: check.status ==
+                                            AllotmentStatusEnum.lookupFailed
+                                        ? AppColors.error
+                                        : AppColors.textSecondary,
                                   ),
                                 ),
                               ],

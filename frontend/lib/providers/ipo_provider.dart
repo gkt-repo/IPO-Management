@@ -64,18 +64,30 @@ class IpoListState {
     return result;
   }
 
+  bool _isPendingStatus(AllotmentStatusEnum status) =>
+      status != AllotmentStatusEnum.allotted &&
+      status != AllotmentStatusEnum.notAllotted;
+
   bool _matchesStatusFilter(IpoItemModel ipo, String statusFilter) {
     if (statusFilter == 'ALL') return true;
     final targetStatus = parseAllotmentStatus(statusFilter);
     if (targetStatus == AllotmentStatusEnum.pending) {
-      // Matches dashboard summary semantics: Pending tracks applied non-allotted checks.
-      final hasNonAllottedApplied =
-          ipo.hasApplied && ipo.status != AllotmentStatusEnum.allotted;
-      final hasNonAllottedPan = selectedPanId == null &&
-          ipo.panChecks.any(
-            (c) => c.hasApplied && c.status != AllotmentStatusEnum.allotted,
-          );
-      return hasNonAllottedApplied || hasNonAllottedPan;
+      // Matches dashboard summary semantics: Pending excludes allotted and not-allotted checks.
+      if (selectedPanId == null && ipo.panChecks.isNotEmpty) {
+        return ipo.panChecks.any(
+          (c) => c.hasApplied && _isPendingStatus(c.status),
+        );
+      }
+      return ipo.hasApplied && _isPendingStatus(ipo.status);
+    }
+    if (targetStatus == AllotmentStatusEnum.notAllotted) {
+      if (selectedPanId == null && ipo.panChecks.isNotEmpty) {
+        return ipo.panChecks.any(
+          (c) =>
+              c.hasApplied && c.status == AllotmentStatusEnum.notAllotted,
+        );
+      }
+      return ipo.status == AllotmentStatusEnum.notAllotted;
     }
     return ipo.status == targetStatus;
   }

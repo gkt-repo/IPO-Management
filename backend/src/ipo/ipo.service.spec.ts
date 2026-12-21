@@ -128,19 +128,30 @@ describe('IPO listing filters, legacy data repair, and multi-PAN aggregation', (
       { savedPanId: 'pan-1', status: AllotmentStatus.ALLOTTED, hasApplied: true, checkedAt: new Date('2026-10-25T10:00:00Z') },
       { savedPanId: 'pan-1', status: AllotmentStatus.PENDING, hasApplied: true, checkedAt: new Date('2026-10-25T11:00:00Z') },
       { savedPanId: 'pan-2', status: AllotmentStatus.ALLOTTED, hasApplied: true, checkedAt: new Date('2026-10-25T12:00:00Z') },
+      { savedPanId: 'pan-2', status: AllotmentStatus.NOT_ALLOTTED, hasApplied: true, checkedAt: new Date('2026-10-25T13:00:00Z') },
     ]);
 
     const allSummary = await service.getDashboardSummary('user');
     expect(allSummary.hasPan).toBe(true);
     expect(allSummary.panCount).toBe(2);
     expect(allSummary.counts.allotted).toBe(2);
+    expect(allSummary.counts.notAllotted).toBe(1);
     expect(allSummary.counts.pending).toBe(1);
+    expect(allSummary.counts.total).toBe(4);
     expect(allSummary.panSummaries).toHaveLength(2);
+    expect(allSummary.panSummaries[0]).toMatchObject({ panId: 'pan-1', allottedCount: 1, notAllottedCount: 0, pendingCount: 1 });
+    expect(allSummary.panSummaries[1]).toMatchObject({ panId: 'pan-2', allottedCount: 1, notAllottedCount: 1, pendingCount: 0 });
 
     const pan1Summary = await service.getDashboardSummary('user', 'pan-1');
     expect(pan1Summary.selectedPanId).toBe('pan-1');
     expect(pan1Summary.counts.allotted).toBe(1);
+    expect(pan1Summary.counts.notAllotted).toBe(0);
     expect(pan1Summary.counts.pending).toBe(1);
+
+    const pan2Summary = await service.getDashboardSummary('user', 'pan-2');
+    expect(pan2Summary.counts.allotted).toBe(1);
+    expect(pan2Summary.counts.notAllotted).toBe(1);
+    expect(pan2Summary.counts.pending).toBe(0);
 
     await expect(service.getDashboardSummary('user', 'unknown-pan')).rejects.toThrow(NotFoundException);
   });

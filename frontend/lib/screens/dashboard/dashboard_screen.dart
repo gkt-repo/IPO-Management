@@ -127,7 +127,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
         borderRadius: BorderRadius.circular(12),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 10),
           decoration: BoxDecoration(
             color: isSelected ? color.withValues(alpha: 0.08) : Colors.white,
             borderRadius: BorderRadius.circular(12),
@@ -153,28 +153,35 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
-                    child: Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight:
-                            isSelected ? FontWeight.bold : FontWeight.w600,
-                        color: isSelected ? color : AppColors.textSecondary,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight:
+                              isSelected ? FontWeight.bold : FontWeight.w600,
+                          color: isSelected ? color : AppColors.textSecondary,
+                        ),
                       ),
-                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  const SizedBox(width: 2),
                   Icon(
                     isSelected ? Icons.check_circle : icon,
-                    size: 16,
+                    size: 14,
                     color: color,
                   ),
                 ],
               ),
               const SizedBox(height: 6),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 5,
+                runSpacing: 4,
                 children: [
                   Text(
                     '$count',
@@ -184,8 +191,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                       color: color,
                     ),
                   ),
-                  if (isSelected) ...[
-                    const SizedBox(width: 6),
+                  if (isSelected)
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 5,
@@ -205,7 +211,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                         ),
                       ),
                     ),
-                  ],
                 ],
               ),
             ],
@@ -1024,6 +1029,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
 
     final effectiveAllottedCount =
         summary?.allottedCountFor(ipoState.selectedPanId) ?? 0;
+    final effectiveNotAllottedCount =
+        summary?.notAllottedCountFor(ipoState.selectedPanId) ?? 0;
     final effectivePendingCount =
         summary?.pendingCountFor(ipoState.selectedPanId) ?? 0;
     final effectiveLastScanAt = summary?.lastScanAtFor(ipoState.selectedPanId);
@@ -1241,41 +1248,65 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                   const SizedBox(height: 12),
                 ],
 
-                // Summary Metrics: Focused strictly on Allotted and Pending
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildSummaryCard(
-                        title: 'Allotted',
-                        count: effectiveAllottedCount,
-                        color: AppColors.success,
-                        icon: Icons.check_circle_outline,
-                        isSelected: ipoState.selectedStatusFilter == 'ALLOTTED',
-                        onTap: () {
-                          final current = ipoState.selectedStatusFilter;
-                          ref.read(ipoListProvider.notifier).setStatusFilter(
-                            current == 'ALLOTTED' ? 'ALL' : 'ALLOTTED',
-                          );
-                        },
+                // Summary Metrics: Allotted, Not Allotted, and Pending
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: _buildSummaryCard(
+                          title: 'Allotted',
+                          count: effectiveAllottedCount,
+                          color: AppColors.success,
+                          icon: Icons.check_circle_outline,
+                          isSelected:
+                              ipoState.selectedStatusFilter == 'ALLOTTED',
+                          onTap: () {
+                            final current = ipoState.selectedStatusFilter;
+                            ref.read(ipoListProvider.notifier).setStatusFilter(
+                              current == 'ALLOTTED' ? 'ALL' : 'ALLOTTED',
+                            );
+                          },
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _buildSummaryCard(
-                        title: 'Pending',
-                        count: effectivePendingCount,
-                        color: AppColors.warning,
-                        icon: Icons.hourglass_empty_rounded,
-                        isSelected: ipoState.selectedStatusFilter == 'PENDING',
-                        onTap: () {
-                          final current = ipoState.selectedStatusFilter;
-                          ref.read(ipoListProvider.notifier).setStatusFilter(
-                            current == 'PENDING' ? 'ALL' : 'PENDING',
-                          );
-                        },
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _buildSummaryCard(
+                          title: 'Not Allotted',
+                          count: effectiveNotAllottedCount,
+                          color: AppColors.neutral,
+                          icon: Icons.cancel_outlined,
+                          isSelected:
+                              ipoState.selectedStatusFilter == 'NOT_ALLOTTED',
+                          onTap: () {
+                            final current = ipoState.selectedStatusFilter;
+                            ref.read(ipoListProvider.notifier).setStatusFilter(
+                              current == 'NOT_ALLOTTED'
+                                  ? 'ALL'
+                                  : 'NOT_ALLOTTED',
+                            );
+                          },
+                        ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _buildSummaryCard(
+                          title: 'Pending',
+                          count: effectivePendingCount,
+                          color: AppColors.warning,
+                          icon: Icons.hourglass_empty_rounded,
+                          isSelected:
+                              ipoState.selectedStatusFilter == 'PENDING',
+                          onTap: () {
+                            final current = ipoState.selectedStatusFilter;
+                            ref.read(ipoListProvider.notifier).setStatusFilter(
+                              current == 'PENDING' ? 'ALL' : 'PENDING',
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
 
                 // Total Allotted Profit Summary Card (shown when Allotted filter is active)
@@ -1306,10 +1337,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                               Icon(
                                 Icons.filter_list,
                                 size: 16,
-                                color:
-                                    ipoState.selectedStatusFilter == 'ALLOTTED'
-                                        ? AppColors.success
-                                        : AppColors.primary,
+                                color: switch (ipoState.selectedStatusFilter) {
+                                  'ALLOTTED' => AppColors.success,
+                                  'NOT_ALLOTTED' => AppColors.neutral,
+                                  _ => AppColors.primary,
+                                },
                               ),
                               const SizedBox(width: 8),
                               Expanded(

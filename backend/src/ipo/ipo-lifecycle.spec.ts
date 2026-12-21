@@ -1,4 +1,4 @@
-import { biddingTime, ipoLifecycle } from './ipo-lifecycle';
+import { allotmentReadiness, biddingTime, ipoLifecycle } from './ipo-lifecycle';
 
 const schedule = {
   openDate: new Date('2026-10-26'),
@@ -44,5 +44,39 @@ describe('IPO bidding lifecycle in IST', () => {
     expect(ipoLifecycle(schedule, now)).toBe('CLOSED');
     expect(ipoLifecycle({ listingDate: new Date('2024-11-27') }, now)).toBe('CLOSED');
     expect(ipoLifecycle({ listingPrice: 100, openDate: new Date('2026-11-05') }, now)).toBe('CLOSED');
+  });
+});
+
+describe('allotment readiness gating', () => {
+  const base = {
+    openDate: new Date('2026-10-26'),
+    closeDate: new Date('2026-10-28'),
+    allotmentDate: new Date('2026-10-29'),
+    issueType: 'MAINBOARD',
+  };
+
+  it('defers upcoming, open, and pre-allotment checks in IST', () => {
+    expect(allotmentReadiness(base, new Date('2026-10-25T12:00:00Z'))).toMatchObject({
+      ready: false,
+      reason: 'NOT_OPEN_YET',
+    });
+    expect(allotmentReadiness(base, new Date('2026-10-27T08:00:00Z'))).toMatchObject({
+      ready: false,
+      reason: 'BIDDING_OPEN',
+    });
+    expect(allotmentReadiness(base, new Date('2026-10-28T18:29:59.999Z'))).toMatchObject({
+      ready: false,
+      reason: 'AWAITING_ALLOTMENT_DATE',
+    });
+  });
+
+  it('allows checking once allotment day starts in IST, or when closed with no allotmentDate', () => {
+    expect(allotmentReadiness(base, new Date('2026-10-28T18:30:00.000Z'))).toEqual({ ready: true });
+    expect(
+      allotmentReadiness({ ...base, allotmentDate: null }, new Date('2026-10-28T12:00:00Z')),
+    ).toEqual({ ready: true });
+    expect(
+      allotmentReadiness({ ...base, allotmentDate: new Date('2026-12-01'), listingPrice: 120 }, new Date('2026-10-28T12:00:00Z')),
+    ).toEqual({ ready: true });
   });
 });

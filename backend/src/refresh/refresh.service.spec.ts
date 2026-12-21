@@ -218,4 +218,62 @@ describe('refresh admission and recovery (Multi-PAN)', () => {
     expect(response.jobId).toBe('recent');
     expect(response.cooldownRemainingSeconds).toBeGreaterThan(0);
   });
+
+  it('respects cooldown for NOT_PUBLISHED_YET pending checks when not forced', async () => {
+    const f = fixture();
+    Object.assign(f.getCheck(), { status: 'PENDING', errorCode: 'NOT_PUBLISHED_YET' });
+    f.jobs.push({ id: 'recent', userId: 'user', status: 'COMPLETED', completedAt: new Date() });
+    const response = await f.service.triggerRefresh('user');
+    expect(response.jobId).toBe('recent');
+    expect(response.cooldownRemainingSeconds).toBeGreaterThan(0);
+  });
+
+  it('skips open or pre-allotment IPOs and heals prior LOOKUP_FAILED back to PENDING', async () => {
+    const f = fixture();
+    const futureOpen = new Date(Date.now() - 3600_000);
+    const futureClose = new Date(Date.now() + 24 * 3600_000);
+    Object.assign(f.getCheck(), {
+      status: 'LOOKUP_FAILED',
+      errorCode: 'MISSING_CLIENT_ID',
+      ipo: { ...ipo, openDate: futureOpen, closeDate: futureClose },
+    });
+
+    const response = await f.service.triggerRefresh('user', true);
+    expect(response.totalIpos).toBe(0);
+    expect(response.status).toBe('COMPLETED');
+    expect(response.message).toContain("Allotment isn't open yet");
+    expect(f.peek.checkAllotment).not.toHaveBeenCalled();
+    expect(f.getCheck().status).toBe('PENDING');
+    expect(f.getCheck().errorCode).toBe('BIDDING_OPEN');
+    expect(f.history).toHaveLength(1);
+    expect(f.history[0].source).toBe('ALLOTMENT_NOT_DUE');
+  });
+
+  it('syncs registrar catalogues and reloads IPO externalId before checking missing IDs', async () => {
+    const f = fixture();
+    const updatedIpo = { ...ipo, externalId: '77777' };
+    f.db.iPO = { findMany: jest.fn(async () => [updatedIpo]) };
+    const ipoService: any = { syncDynamicCataloguesIfDue: jest.fn(async () => undefined) };
+    const service = new RefreshService(f.db, f.pan, f.peek, ipoService);
+
+    await service.triggerRefresh('user', true);
+    await flush();
+
+    expect(ipoService.syncDynamicCataloguesIfDue).toHaveBeenCalledTimes(1);
+    expect(f.db.iPO.findMany).toHaveBeenCalledWith({ where: { id: { in: ['ipo-1'] } } });
+    expect(f.peek.checkAllotment).toHaveBeenCalledWith('ABCDE1234F', 'Example', 'KFINTECH', '77777');
+  });
+
+  it('continues checking even if registrar catalogue sync fails', async () => {
+    const f = fixture();
+    const ipoService: any = { syncDynamicCataloguesIfDue: jest.fn(async () => { throw new Error('network down'); }) };
+    const service = new RefreshService(f.db, f.pan, f.peek, ipoService);
+
+    await service.triggerRefresh('user', true);
+    await flush();
+
+    expect(ipoService.syncDynamicCataloguesIfDue).toHaveBeenCalledTimes(1);
+    expect(f.peek.checkAllotment).toHaveBeenCalledTimes(1);
+    expect(f.jobs[0].status).toBe('COMPLETED');
+  });
 });

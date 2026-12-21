@@ -1,8 +1,10 @@
-import { Injectable, Logger, BadRequestException, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, NotFoundException, OnModuleInit, Optional } from '@nestjs/common';
 import { AllotmentStatus, JobStatus, IPO } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PanService } from '../pan/pan.service';
 import { PeekService, RegistrarCheckResult } from '../peek/peek.service';
+import { IpoService } from '../ipo/ipo.service';
+import { allotmentReadiness } from '../ipo/ipo-lifecycle';
 import { lockUser } from '../common/user-lock';
 
 const ACTIVE = [JobStatus.QUEUED, JobStatus.IN_PROGRESS];
@@ -23,6 +25,7 @@ export class RefreshService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly panService: PanService,
     private readonly peekService: PeekService,
+    @Optional() private readonly ipoService?: IpoService,
   ) {}
 
   async onModuleInit() {
@@ -74,12 +77,63 @@ export class RefreshService implements OnModuleInit {
       });
 
       const activeChecks = checks.filter((c) => c.ipo.isActive && panMap.has(c.savedPanId));
-      const tasks: RefreshCheckTask[] = activeChecks.map((c) => ({
+      const now = new Date();
+      const eligibleChecks: typeof activeChecks = [];
+      const deferredChecks: { check: (typeof activeChecks)[number]; reason: string; message: string }[] = [];
+
+      for (const check of activeChecks) {
+        const readiness = allotmentReadiness(check.ipo, now);
+        if ('reason' in readiness) {
+          deferredChecks.push({ check, reason: readiness.reason, message: readiness.message });
+        } else {
+          eligibleChecks.push(check);
+        }
+      }
+
+      for (const { check, reason, message } of deferredChecks) {
+        const statusChanged = check.status !== AllotmentStatus.PENDING;
+        if (statusChanged || check.errorCode !== reason || check.diagnosticMessage !== message) {
+          const updated = await tx.allotmentCheck.updateMany({
+            where: {
+              savedPanId: check.savedPanId,
+              ipoId: check.ipoId,
+              hasApplied: true,
+              status: { not: AllotmentStatus.ALLOTTED },
+            },
+            data: {
+              status: AllotmentStatus.PENDING,
+              allottedQuantity: null,
+              latestAttemptStatus: AllotmentStatus.PENDING,
+              errorCode: reason,
+              diagnosticMessage: message,
+            },
+          });
+          if (updated.count && statusChanged) {
+            await tx.allotmentHistory.create({
+              data: {
+                savedPanId: check.savedPanId,
+                ipoId: check.ipoId,
+                status: AllotmentStatus.PENDING,
+                allottedQuantity: null,
+                source: 'ALLOTMENT_NOT_DUE',
+                errorCode: reason,
+                diagnosticMessage: message,
+              },
+            });
+          }
+        }
+      }
+
+      const tasks: RefreshCheckTask[] = eligibleChecks.map((c) => ({
         savedPanId: c.savedPanId,
         rawPan: panMap.get(c.savedPanId)!.rawPan,
         ipo: c.ipo,
       }));
-      const unresolved = activeChecks.some((c) => c.status === 'PENDING' || c.status === 'LOOKUP_FAILED');
+      const unresolved = eligibleChecks.some(
+        (c) =>
+          c.status === AllotmentStatus.LOOKUP_FAILED ||
+          (c.status === AllotmentStatus.PENDING && c.errorCode !== 'NOT_PUBLISHED_YET'),
+      );
 
       if (!force && !unresolved) {
         const last = await tx.refreshJob.findFirst({
@@ -98,11 +152,14 @@ export class RefreshService implements OnModuleInit {
         completedAt: tasks.length ? null : new Date(),
       } });
       if (tasks.length) work = { jobId: job.id, tasks };
+      const deferredCount = deferredChecks.length;
       return {
         jobId: job.id, status: job.status, totalIpos: tasks.length,
         message: tasks.length
           ? 'Allotment refresh started in background.'
-          : 'All applied IPOs are up to date. No pending scans needed.',
+          : deferredCount > 0
+            ? `Allotment isn't open yet for ${deferredCount} applied check${deferredCount === 1 ? '' : 's'}. Results will be checked after the allotment date.`
+            : 'All applied IPOs are up to date. No pending scans needed.',
       };
     });
     // Never dispatch work until the admission transaction has committed.
@@ -164,9 +221,28 @@ export class RefreshService implements OnModuleInit {
         data: { status: JobStatus.IN_PROGRESS, heartbeatAt: new Date() },
       });
       if (!claimed.count) return;
+      const missingIds = [...new Set(
+        tasks
+          .filter(({ ipo }) => !ipo.registrar || ipo.registrar === 'UNKNOWN' || !ipo.externalId || !/^\d+$/.test(ipo.externalId))
+          .map(({ ipo }) => ipo.id),
+      )];
+      let resolvedTasks = tasks;
+      if (missingIds.length > 0 && this.ipoService) {
+        try {
+          await this.ipoService.syncDynamicCataloguesIfDue();
+          const refreshedIpos = await this.prisma.iPO.findMany({ where: { id: { in: missingIds } } });
+          const ipoById = new Map(refreshedIpos.map((item) => [item.id, item]));
+          resolvedTasks = tasks.map((task) => ({
+            ...task,
+            ipo: ipoById.get(task.ipo.id) ?? task.ipo,
+          }));
+        } catch (err: any) {
+          this.logger.warn(`Registrar catalogue sync before refresh failed: ${err?.message ?? 'unknown error'}`);
+        }
+      }
       let processedIpos = 0, allottedCount = 0, notAllottedCount = 0, pendingCount = 0, failedCount = 0;
-      for (let i = 0; i < tasks.length; i += 3) {
-        await Promise.all(tasks.slice(i, i + 3).map(async ({ savedPanId, rawPan, ipo }) => {
+      for (let i = 0; i < resolvedTasks.length; i += 3) {
+        await Promise.all(resolvedTasks.slice(i, i + 3).map(async ({ savedPanId, rawPan, ipo }) => {
           try {
             const check = await this.prisma.allotmentCheck.findUnique({
               where: { savedPanId_ipoId: { savedPanId, ipoId: ipo.id } },

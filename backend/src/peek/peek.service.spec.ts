@@ -138,4 +138,68 @@ describe('registrar response validation', () => {
     expect(result.status).toBe('ALLOTTED');
     expect(JSON.parse(fetchSpy.mock.calls[0][1].body)).toEqual({ pan: 'ABCDE1234F', ipo: 'mufg_intime:12345' });
   });
+
+  it('sends IPO name to PEEK when externalId is non-numeric', async () => {
+    const fetchSpy = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({ status: 'allotted', shares_allotted: 10, registrar: 'kfintech', message: 'ok' }),
+    })) as any;
+    global.fetch = fetchSpy;
+    const result = await new PeekService().checkAllotment('ABCDE1234F', 'Example IPO', 'KFINTECH', 'KFIN_OLD');
+    expect(result.status).toBe('ALLOTTED');
+    expect(JSON.parse(fetchSpy.mock.calls[0][1].body)).toEqual({ pan: 'ABCDE1234F', ipo: 'Example IPO' });
+  });
+
+  it('returns PENDING (NOT_PUBLISHED_YET) for exact UNKNOWN registrar', async () => {
+    const result = await new PeekService().checkAllotment('ABCDE1234F', 'Example IPO', 'UNKNOWN');
+    expect(result.status).toBe(AllotmentStatus.PENDING);
+    expect(result.errorCode).toBe('NOT_PUBLISHED_YET');
+  });
+
+  it('returns PENDING when KFintech catalogue is fetched live and issue is not listed yet', async () => {
+    const svc = new PeekService();
+    jest.spyOn(svc, 'discoverKFintechIpos').mockResolvedValue([
+      { externalId: '999', name: 'Other IPO', registrar: 'KFINTECH', officialVerificationUrl: 'https://ipostatus.kfintech.com/' },
+    ]);
+    const result = await svc.checkKFintechDirect('ABCDE1234F', undefined, 'Brand New IPO');
+    expect(result.status).toBe(AllotmentStatus.PENDING);
+    expect(result.errorCode).toBe('NOT_PUBLISHED_YET');
+  });
+
+  it('returns LOOKUP_FAILED when KFintech discovery fails and no clientId is known', async () => {
+    const svc = new PeekService();
+    jest.spyOn(svc, 'discoverKFintechIpos').mockResolvedValue([]);
+    const result = await svc.checkKFintechDirect('ABCDE1234F', undefined, 'Brand New IPO');
+    expect(result.status).toBe(AllotmentStatus.LOOKUP_FAILED);
+    expect(result.errorCode).toBe('MISSING_CLIENT_ID');
+  });
+
+  it('resolves MUFG clientId dynamically and returns PENDING when live catalogue lacks the issue', async () => {
+    const svc = new PeekService();
+    jest.spyOn(svc, 'discoverMufgIpos').mockImplementation(async () => {
+      (svc as any).mufgClientCache.set('other limited', '555');
+      return [
+        { externalId: '555', name: 'Other Limited', registrar: 'MUFG_INTIME', officialVerificationUrl: 'https://in.mpms.mufg.com/Initial_Offer/IPO.aspx' },
+      ];
+    });
+    const missing = await svc.checkMufgDirect('ABCDE1234F', undefined, 'Unpublished IPO');
+    expect(missing.status).toBe(AllotmentStatus.PENDING);
+    expect(missing.errorCode).toBe('NOT_PUBLISHED_YET');
+
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({ d: '<NewDataSet><Table><ALLOT>25</ALLOT></Table></NewDataSet>' }),
+    })) as any;
+    const found = await svc.checkMufgDirect('ABCDE1234F', undefined, 'Other Ltd');
+    expect(found.status).toBe(AllotmentStatus.ALLOTTED);
+    expect(found.sharesAllotted).toBe(25);
+  });
+
+  it('returns LOOKUP_FAILED when MUFG discovery fails and no clientId is known', async () => {
+    const svc = new PeekService();
+    jest.spyOn(svc, 'discoverMufgIpos').mockResolvedValue([]);
+    const result = await svc.checkMufgDirect('ABCDE1234F', undefined, 'Unpublished IPO');
+    expect(result.status).toBe(AllotmentStatus.LOOKUP_FAILED);
+    expect(result.errorCode).toBe('MISSING_CLIENT_ID');
+  });
 });

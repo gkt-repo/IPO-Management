@@ -5,6 +5,7 @@ class PanSummaryModel {
   final String? label;
   final String panMasked;
   final int allottedCount;
+  final int notAllottedCount;
   final int pendingCount;
   final DateTime? lastScanAt;
 
@@ -13,6 +14,7 @@ class PanSummaryModel {
     this.label,
     required this.panMasked,
     required this.allottedCount,
+    this.notAllottedCount = 0,
     required this.pendingCount,
     this.lastScanAt,
   });
@@ -23,6 +25,7 @@ class PanSummaryModel {
       label: json['label'] as String?,
       panMasked: json['panMasked'] as String? ?? '**********',
       allottedCount: (json['allottedCount'] as num?)?.toInt() ?? 0,
+      notAllottedCount: (json['notAllottedCount'] as num?)?.toInt() ?? 0,
       pendingCount: (json['pendingCount'] as num?)?.toInt() ?? 0,
       lastScanAt: json['lastScanAt'] != null
           ? DateTime.tryParse(json['lastScanAt'] as String)
@@ -73,6 +76,10 @@ class DashboardSummaryModel {
 
   int allottedCountFor(String? panId) =>
       panId == null ? allottedCount : (_summaryFor(panId)?.allottedCount ?? 0);
+
+  int notAllottedCountFor(String? panId) => panId == null
+      ? notAllottedCount
+      : (_summaryFor(panId)?.notAllottedCount ?? 0);
 
   int pendingCountFor(String? panId) =>
       panId == null ? pendingCount : (_summaryFor(panId)?.pendingCount ?? 0);

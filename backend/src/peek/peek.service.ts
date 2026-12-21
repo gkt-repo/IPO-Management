@@ -1,6 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { AllotmentStatus } from '@prisma/client';
+import { companyKey } from '../ipo/catalogue-parser';
+
+const DISCOVERY_CACHE_TTL_MS = 5 * 60_000;
 
 export interface RegistrarCheckResult {
   status: AllotmentStatus;
@@ -32,29 +35,60 @@ export class PeekService {
     ['zetwerk manufacturing businesses limited', '29931891190'],
   ]);
   private kfinCacheExpiry = 0;
+  private mufgClientCache: Map<string, string> = new Map();
+  private mufgCacheExpiry = 0;
+
+  private matchCachedClientId(cache: Map<string, string>, nameOrId: string): string | null {
+    const q = nameOrId.toLowerCase().trim();
+    if (!q) return null;
+    if (cache.has(q)) {
+      return cache.get(q)!;
+    }
+    const targetKey = companyKey(q);
+    if (targetKey) {
+      for (const [k, v] of cache.entries()) {
+        if (companyKey(k) === targetKey) {
+          return v;
+        }
+      }
+    }
+    if (q.length >= 4) {
+      for (const [k, v] of cache.entries()) {
+        if (k.length >= 4 && (k.includes(q) || q.includes(k))) {
+          return v;
+        }
+      }
+    }
+    return null;
+  }
 
   async resolveKFintechClientId(nameOrId: string): Promise<string | null> {
     const q = nameOrId.toLowerCase().trim();
     if (!q) return null;
-    if (this.kfinClientCache.has(q)) {
-      return this.kfinClientCache.get(q)!;
-    }
-    for (const [k, v] of this.kfinClientCache.entries()) {
-      if (k.includes(q) || q.includes(k)) {
-        return v;
-      }
-    }
+    const cached = this.matchCachedClientId(this.kfinClientCache, q);
+    if (cached) return cached;
     // Refresh catalogue if expired
     if (Date.now() > this.kfinCacheExpiry) {
       const discovered = await this.discoverKFintechIpos();
       if (discovered.length > 0) {
-        this.kfinCacheExpiry = Date.now() + 3600 * 1000;
+        this.kfinCacheExpiry = Date.now() + DISCOVERY_CACHE_TTL_MS;
       }
-      for (const [k, v] of this.kfinClientCache.entries()) {
-        if (k.includes(q) || q.includes(k)) {
-          return v;
-        }
+      return this.matchCachedClientId(this.kfinClientCache, q);
+    }
+    return null;
+  }
+
+  async resolveMufgClientId(nameOrId: string): Promise<string | null> {
+    const q = nameOrId.toLowerCase().trim();
+    if (!q) return null;
+    const cached = this.matchCachedClientId(this.mufgClientCache, q);
+    if (cached) return cached;
+    if (Date.now() > this.mufgCacheExpiry) {
+      const discovered = await this.discoverMufgIpos();
+      if (discovered.length > 0) {
+        this.mufgCacheExpiry = Date.now() + DISCOVERY_CACHE_TTL_MS;
       }
+      return this.matchCachedClientId(this.mufgClientCache, q);
     }
     return null;
   }
@@ -78,7 +112,7 @@ export class PeekService {
         : null;
     const peekQuery = externalId && peekRegistrar && /^\d+$/.test(externalId)
       ? `${peekRegistrar}:${externalId}`
-      : (externalId || ipoName);
+      : ipoName;
     try {
       const peekResult = await this.queryPeekService(rawPan, peekQuery);
       if (peekResult) {
@@ -92,7 +126,7 @@ export class PeekService {
     if (normalizedReg.includes('KFIN')) {
       return this.checkKFintechDirect(rawPan, externalId, ipoName);
     } else if (normalizedReg.includes('MUFG') || normalizedReg.includes('LINK')) {
-      return this.checkMufgDirect(rawPan, externalId);
+      return this.checkMufgDirect(rawPan, externalId, ipoName);
     } else if (normalizedReg.includes('BIGSHARE')) {
       // Bigshare is CAPTCHA protected - as verified in PEEK, cannot be bypassed automatically
       return {
@@ -101,6 +135,14 @@ export class PeekService {
         message: 'Bigshare automated lookup requires interactive CAPTCHA verification. Please use the official verification link.',
         source: 'BIGSHARE_CAPTCHA_REQUIRED',
         errorCode: 'CAPTCHA_REQUIRED',
+      };
+    } else if (!normalizedReg || normalizedReg === 'UNKNOWN') {
+      return {
+        status: AllotmentStatus.PENDING,
+        sharesAllotted: null,
+        message: 'Registrar is not confirmed yet for this IPO. Allotment will be checked once published.',
+        source: 'REGISTRAR_PENDING',
+        errorCode: 'NOT_PUBLISHED_YET',
       };
     } else {
       return {
@@ -203,6 +245,15 @@ export class PeekService {
     }
 
     if (!targetClientId || !/^\d+$/.test(targetClientId)) {
+      if (this.kfinCacheExpiry > Date.now()) {
+        return {
+          status: AllotmentStatus.PENDING,
+          sharesAllotted: null,
+          message: 'This IPO is not listed on KFintech yet. Allotment will be checked again once published.',
+          source: 'KFINTECH_NATIVE',
+          errorCode: 'NOT_PUBLISHED_YET',
+        };
+      }
       return {
         status: AllotmentStatus.LOOKUP_FAILED,
         sharesAllotted: null,
@@ -301,8 +352,25 @@ export class PeekService {
   /**
    * Direct native MUFG Intime adapter (formerly Link Intime, verified live in PEEK).
    */
-  async checkMufgDirect(rawPan: string, clientId?: string): Promise<RegistrarCheckResult> {
-    if (!clientId) {
+  async checkMufgDirect(rawPan: string, clientId?: string, ipoName?: string): Promise<RegistrarCheckResult> {
+    let targetClientId = clientId;
+    if (!targetClientId || !/^\d+$/.test(targetClientId)) {
+      const resolved = await this.resolveMufgClientId(ipoName || clientId || '');
+      if (resolved) {
+        targetClientId = resolved;
+      }
+    }
+
+    if (!targetClientId || !/^\d+$/.test(targetClientId)) {
+      if (this.mufgCacheExpiry > Date.now()) {
+        return {
+          status: AllotmentStatus.PENDING,
+          sharesAllotted: null,
+          message: 'This IPO is not listed on MUFG Intime yet. Allotment will be checked again once published.',
+          source: 'MUFG_NATIVE',
+          errorCode: 'NOT_PUBLISHED_YET',
+        };
+      }
       return {
         status: AllotmentStatus.LOOKUP_FAILED,
         sharesAllotted: null,
@@ -324,7 +392,7 @@ export class PeekService {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
         },
         body: JSON.stringify({
-          clientid: clientId,
+          clientid: targetClientId,
           PAN: rawPan,
           IFSC: '',
           CHKVAL: '1',
@@ -413,6 +481,7 @@ export class PeekService {
         if (idMatch && nameMatch) {
           const clientId = idMatch[1].trim();
           const name = nameMatch[1].trim().replace(/\s*-\s*IPO$/i, '').trim();
+          this.mufgClientCache.set(name.toLowerCase(), clientId);
           items.push({
             externalId: clientId,
             name,

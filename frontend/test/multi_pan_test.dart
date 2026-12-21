@@ -136,7 +136,7 @@ class _MultiPanIpoNotifier extends IpoListNotifier {
         panCount: 2,
         allottedCount: 1,
         notAllottedCount: 1,
-        pendingCount: 1,
+        pendingCount: 0,
         lookupFailedCount: 0,
         notSupportedCount: 0,
         totalCount: 2,
@@ -146,6 +146,7 @@ class _MultiPanIpoNotifier extends IpoListNotifier {
             label: 'Self',
             panMasked: 'ABCDE****F',
             allottedCount: 1,
+            notAllottedCount: 0,
             pendingCount: 0,
           ),
           PanSummaryModel(
@@ -153,7 +154,8 @@ class _MultiPanIpoNotifier extends IpoListNotifier {
             label: 'Mom',
             panMasked: 'XYZPA****Q',
             allottedCount: 0,
-            pendingCount: 1,
+            notAllottedCount: 1,
+            pendingCount: 0,
           ),
         ],
       ),
@@ -259,7 +261,7 @@ void main() {
     expect(nextState.filteredIpos.map((i) => i.id).toList(), ['open-pending']);
   });
 
-  testWidgets('Dashboard Pending filter includes non-allotted applied PANs matching summary card', (tester) async {
+  testWidgets('Dashboard Not Allotted filter includes not-allotted PANs and excludes them from Pending', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -282,11 +284,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.tap(find.text('Not Allotted'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Showing: NOT ALLOTTED (1)'), findsOneWidget);
+    expect(find.text('Multi PAN Motors Ltd'), findsOneWidget);
+
     await tester.tap(find.text('Pending'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Showing: PENDING (1)'), findsOneWidget);
-    expect(find.text('Multi PAN Motors Ltd'), findsOneWidget);
+    expect(find.text('Showing: PENDING (0)'), findsOneWidget);
+    expect(find.text('Multi PAN Motors Ltd'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
