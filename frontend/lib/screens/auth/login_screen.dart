@@ -36,170 +36,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   void _showForgotPasswordHintDialog() {
-    final hintEmailController = TextEditingController(text: _emailController.text.trim());
-    bool isFetching = false;
-    String? hintResult;
-    String? errorResult;
-
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: Row(
-                children: const [
-                  Icon(Icons.lightbulb_outline, color: AppColors.accent),
-                  SizedBox(width: 8),
-                  Text('Password Hint', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-                ],
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(
-                      'Enter your registered email address to view the password hint you created during registration.',
-                      style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: hintEmailController,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: InputDecoration(
-                        labelText: 'Email Address',
-                        prefixIcon: const Icon(Icons.email_outlined),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                        filled: true,
-                        fillColor: Colors.white,
-                      ),
-                    ),
-                    if (hintResult != null) ...[
-                      const SizedBox(height: 16),
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: AppColors.success.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.success.withValues(alpha: 0.4)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Row(
-                              children: [
-                                Icon(Icons.key, color: AppColors.success, size: 18),
-                                SizedBox(width: 6),
-                                Text(
-                                  'Your Password Hint:',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.success,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            SelectableText(
-                              hintResult!,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    if (errorResult != null) ...[
-                      const SizedBox(height: 16),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: AppColors.error.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Icon(Icons.info_outline, color: AppColors.error, size: 18),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                errorResult!,
-                                style: const TextStyle(color: AppColors.error, fontSize: 12),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('Close'),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  onPressed: isFetching
-                      ? null
-                      : () async {
-                          final email = hintEmailController.text.trim();
-                          if (email.isEmpty || !email.contains('@')) {
-                            setDialogState(() {
-                              errorResult = 'Please enter a valid email address.';
-                              hintResult = null;
-                            });
-                            return;
-                          }
-
-                          setDialogState(() {
-                            isFetching = true;
-                            errorResult = null;
-                            hintResult = null;
-                          });
-
-                          final res = await ref.read(authProvider.notifier).getPasswordHint(email);
-
-                          setDialogState(() {
-                            isFetching = false;
-                            if (res.success && res.hint != null) {
-                              hintResult = res.hint;
-                              errorResult = null;
-                            } else {
-                              hintResult = null;
-                              errorResult = res.message;
-                            }
-                          });
-                        },
-                  child: isFetching
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                        )
-                      : const Text('Get Hint'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    ).whenComplete(() {
-      hintEmailController.dispose();
-    });
+      builder: (_) => _ForgotPasswordHintDialog(
+        initialEmail: _emailController.text.trim(),
+        fetchHint: (email) =>
+            ref.read(authProvider.notifier).getPasswordHint(email),
+      ),
+    );
   }
 
   @override
@@ -255,7 +99,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Track Indian Mainboard & SME IPO allotments for your PAN securely',
+                    'Track Indian Mainboard & SME IPO allotments across your PANs securely',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 14,
@@ -366,6 +210,219 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ForgotPasswordHintDialog extends StatefulWidget {
+  final String initialEmail;
+  final Future<({bool success, String? hint, String message})> Function(
+    String email,
+  ) fetchHint;
+
+  const _ForgotPasswordHintDialog({
+    required this.initialEmail,
+    required this.fetchHint,
+  });
+
+  @override
+  State<_ForgotPasswordHintDialog> createState() =>
+      _ForgotPasswordHintDialogState();
+}
+
+class _ForgotPasswordHintDialogState extends State<_ForgotPasswordHintDialog> {
+  late final TextEditingController _emailController;
+  bool _isFetching = false;
+  String? _hintResult;
+  String? _errorResult;
+
+  @override
+  void initState() {
+    super.initState();
+    _emailController = TextEditingController(text: widget.initialEmail);
+  }
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: const Row(
+        children: [
+          Icon(Icons.lightbulb_outline, color: AppColors.accent),
+          SizedBox(width: 8),
+          Text(
+            'Password Hint',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+          ),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Enter your registered email address to view the password hint you created during registration.',
+              style: TextStyle(
+                fontSize: 13,
+                color: AppColors.textSecondary,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _emailController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: InputDecoration(
+                labelText: 'Email Address',
+                prefixIcon: const Icon(Icons.email_outlined),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                filled: true,
+                fillColor: Colors.white,
+              ),
+            ),
+            if (_hintResult != null) ...[
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.success.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AppColors.success.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.key, color: AppColors.success, size: 18),
+                        SizedBox(width: 6),
+                        Text(
+                          'Your Password Hint:',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.success,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    SelectableText(
+                      _hintResult!,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (_errorResult != null) ...[
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.error.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AppColors.error.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.info_outline,
+                      color: AppColors.error,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _errorResult!,
+                        style: const TextStyle(
+                          color: AppColors.error,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primary,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+          onPressed: _isFetching
+              ? null
+              : () async {
+                  final email = _emailController.text.trim();
+                  if (email.isEmpty || !email.contains('@')) {
+                    setState(() {
+                      _errorResult = 'Please enter a valid email address.';
+                      _hintResult = null;
+                    });
+                    return;
+                  }
+
+                  setState(() {
+                    _isFetching = true;
+                    _errorResult = null;
+                    _hintResult = null;
+                  });
+
+                  final res = await widget.fetchHint(email);
+                  if (!mounted) return;
+
+                  setState(() {
+                    _isFetching = false;
+                    if (res.success && res.hint != null) {
+                      _hintResult = res.hint;
+                      _errorResult = null;
+                    } else {
+                      _hintResult = null;
+                      _errorResult = res.message;
+                    }
+                  });
+                },
+          child: _isFetching
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text('Get Hint'),
+        ),
+      ],
     );
   }
 }

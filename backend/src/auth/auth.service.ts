@@ -87,9 +87,11 @@ export class AuthService {
         fullName: true,
         role: true,
         createdAt: true,
-        savedPan: {
+        savedPans: {
+          orderBy: { createdAt: 'asc' },
           select: {
             id: true,
+            label: true,
             panMasked: true,
             consentGiven: true,
             createdAt: true,

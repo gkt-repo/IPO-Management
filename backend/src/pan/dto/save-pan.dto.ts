@@ -1,4 +1,4 @@
-import { IsBoolean, IsNotEmpty, IsOptional, IsString, Matches } from 'class-validator';
+import { IsBoolean, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 
 export class SavePanDto {
   @IsString()
@@ -12,6 +12,7 @@ export class SavePanDto {
   consent: boolean;
 
   @IsOptional()
-  @IsBoolean()
-  confirmReplace?: boolean;
+  @IsString()
+  @MaxLength(40, { message: 'PAN label must be at most 40 characters' })
+  label?: string;
 }

@@ -1,14 +1,33 @@
+import { NotFoundException } from '@nestjs/common';
+import { AllotmentStatus } from '@prisma/client';
 import { IpoService } from './ipo.service';
 
-describe('IPO listing filters and legacy data repair', () => {
+describe('IPO listing filters, legacy data repair, and multi-PAN aggregation', () => {
   let prisma: any;
   let service: IpoService;
   beforeEach(() => {
     jest.useFakeTimers().setSystemTime(new Date('2026-10-28T08:00:00Z'));
     prisma = {
-      savedPan: { findUnique: jest.fn().mockResolvedValue(null) },
-      iPO: { findMany: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      allotmentCheck: { updateMany: jest.fn() },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      $transaction: jest.fn((fn) => fn(prisma)),
+      savedPan: { findMany: jest.fn().mockResolvedValue([]) },
+      iPO: {
+        findMany: jest.fn(),
+        findUnique: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      allotmentCheck: {
+        findMany: jest.fn().mockResolvedValue([]),
+        updateMany: jest.fn(),
+        update: jest.fn(),
+        create: jest.fn(),
+      },
+      allotmentHistory: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      refreshJob: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
     };
     service = new IpoService(prisma, { getOfficialRegistrarUrl: () => '' } as any, {} as any, { refreshIfDue: jest.fn() } as any);
     const ipo = (id: string, open: string, close: string) => ({
@@ -30,10 +49,12 @@ describe('IPO listing filters and legacy data repair', () => {
     expect(result.map((ipo) => ipo.id)).toEqual(['open']);
     expect(result[0]).toMatchObject({ lifecycleStatus: 'OPEN', status: 'NOT_APPLIED', isUpcoming: false });
   });
+
   it('legacy Upcoming excludes open and awaiting-allotment issues', async () => {
     const result = await service.listIpos('user', { issueType: 'UPCOMING' });
     expect(result.map((ipo) => ipo.id)).toEqual(['upcoming-soon', 'upcoming-later']);
   });
+
   it('corrects only exact known-bad seeds without recreating or overwriting the catalogue', async () => {
     await service.repairLegacySchedules();
     expect(prisma.iPO.updateMany).toHaveBeenCalledTimes(4);
@@ -41,5 +62,149 @@ describe('IPO listing filters and legacy data repair', () => {
       where: { slug: 'ntpc-green-energy-limited', openDate: new Date('2026-11-04'), closeDate: new Date('2026-11-07') },
       data: { openDate: new Date('2024-11-19'), closeDate: new Date('2024-11-22'), allotmentDate: null, listingDate: null, listingPrice: null, currentPrice: null },
     });
+  });
+
+  it('aggregates allotted shares and per-PAN statuses across multiple PANs', async () => {
+    prisma.savedPan.findMany.mockResolvedValue([
+      { id: 'pan-1', label: 'Self', panMasked: 'ABCDE****F' },
+      { id: 'pan-2', label: 'Mom', panMasked: 'XYZPA****Q' },
+    ]);
+    prisma.iPO.findMany.mockResolvedValue([
+      {
+        id: 'ipo-multi',
+        name: 'Multi PAN Tech',
+        slug: 'multi-pan-tech',
+        issueType: 'MAINBOARD',
+        openDate: new Date('2026-10-20'),
+        closeDate: new Date('2026-10-23'),
+        registrar: 'KFINTECH',
+        checks: [
+          {
+            savedPanId: 'pan-1',
+            status: AllotmentStatus.ALLOTTED,
+            hasApplied: true,
+            allottedQuantity: 12,
+            latestAttemptStatus: AllotmentStatus.ALLOTTED,
+            source: 'PEEK_KFINTECH',
+            checkedAt: new Date('2026-10-25T10:00:00Z'),
+            errorCode: null,
+            diagnosticMessage: 'Allotted 12',
+          },
+          {
+            savedPanId: 'pan-2',
+            status: AllotmentStatus.NOT_ALLOTTED,
+            hasApplied: true,
+            allottedQuantity: 0,
+            latestAttemptStatus: AllotmentStatus.NOT_ALLOTTED,
+            source: 'PEEK_KFINTECH',
+            checkedAt: new Date('2026-10-25T11:00:00Z'),
+            errorCode: null,
+            diagnosticMessage: 'Not allotted',
+          },
+        ],
+      },
+    ]);
+
+    const result = await service.listIpos('user');
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      hasApplied: true,
+      appliedPanCount: 2,
+      allottedPanCount: 1,
+      status: AllotmentStatus.ALLOTTED,
+      allottedQuantity: 12,
+    });
+    expect(result[0].panChecks).toHaveLength(2);
+    expect(result[0].panChecks[0]).toMatchObject({ panId: 'pan-1', label: 'Self', status: AllotmentStatus.ALLOTTED });
+    expect(result[0].panChecks[1]).toMatchObject({ panId: 'pan-2', label: 'Mom', status: AllotmentStatus.NOT_ALLOTTED });
+  });
+
+  it('computes dashboard summary across all PANs and per-PAN breakdown', async () => {
+    prisma.savedPan.findMany.mockResolvedValue([
+      { id: 'pan-1', label: 'Self', panMasked: 'ABCDE****F', updatedAt: new Date() },
+      { id: 'pan-2', label: 'Mom', panMasked: 'XYZPA****Q', updatedAt: new Date() },
+    ]);
+    prisma.allotmentCheck.findMany.mockResolvedValue([
+      { savedPanId: 'pan-1', status: AllotmentStatus.ALLOTTED, hasApplied: true, checkedAt: new Date('2026-10-25T10:00:00Z') },
+      { savedPanId: 'pan-1', status: AllotmentStatus.PENDING, hasApplied: true, checkedAt: new Date('2026-10-25T11:00:00Z') },
+      { savedPanId: 'pan-2', status: AllotmentStatus.ALLOTTED, hasApplied: true, checkedAt: new Date('2026-10-25T12:00:00Z') },
+    ]);
+
+    const allSummary = await service.getDashboardSummary('user');
+    expect(allSummary.hasPan).toBe(true);
+    expect(allSummary.panCount).toBe(2);
+    expect(allSummary.counts.allotted).toBe(2);
+    expect(allSummary.counts.pending).toBe(1);
+    expect(allSummary.panSummaries).toHaveLength(2);
+
+    const pan1Summary = await service.getDashboardSummary('user', 'pan-1');
+    expect(pan1Summary.selectedPanId).toBe('pan-1');
+    expect(pan1Summary.counts.allotted).toBe(1);
+    expect(pan1Summary.counts.pending).toBe(1);
+
+    await expect(service.getDashboardSummary('user', 'unknown-pan')).rejects.toThrow(NotFoundException);
+  });
+
+  it('updates selected PANs on an IPO without unapplying ALLOTTED PANs', async () => {
+    prisma.iPO.findUnique.mockResolvedValue({ id: 'ipo-1', name: 'Test IPO' });
+    prisma.savedPan.findMany.mockResolvedValue([
+      { id: 'pan-1', label: 'Self', panMasked: 'ABCDE****F' },
+      { id: 'pan-2', label: 'Mom', panMasked: 'XYZPA****Q' },
+    ]);
+    prisma.allotmentCheck.findMany
+      .mockResolvedValueOnce([
+        { savedPanId: 'pan-1', ipoId: 'ipo-1', status: AllotmentStatus.ALLOTTED, hasApplied: true },
+        { savedPanId: 'pan-2', ipoId: 'ipo-1', status: AllotmentStatus.PENDING, hasApplied: true },
+      ])
+      .mockResolvedValueOnce([
+        { savedPanId: 'pan-1', ipoId: 'ipo-1', status: AllotmentStatus.ALLOTTED, hasApplied: true, allottedQuantity: 10, latestAttemptStatus: AllotmentStatus.ALLOTTED, source: 'TEST', checkedAt: new Date(), errorCode: null, diagnosticMessage: null },
+        { savedPanId: 'pan-2', ipoId: 'ipo-1', status: AllotmentStatus.PENDING, hasApplied: false, allottedQuantity: null, latestAttemptStatus: AllotmentStatus.PENDING, source: 'MANUAL', checkedAt: new Date(), errorCode: null, diagnosticMessage: null },
+      ]);
+
+    const res = await service.toggleApplied('ipo-1', 'user', { selectedPanIds: [] });
+    expect(prisma.allotmentCheck.update).toHaveBeenCalledWith({
+      where: { savedPanId_ipoId: { savedPanId: 'pan-2', ipoId: 'ipo-1' } },
+      data: { hasApplied: false, status: AllotmentStatus.PENDING },
+    });
+    expect(prisma.allotmentCheck.update).toHaveBeenCalledTimes(1);
+    expect(res.appliedPanCount).toBe(1);
+    expect(res.allottedPanCount).toBe(1);
+  });
+
+  it('preserves NOT_ALLOTTED status on unchanged PANs and sorts returned panChecks', async () => {
+    prisma.iPO.findUnique.mockResolvedValue({ id: 'ipo-1', name: 'Test IPO' });
+    prisma.savedPan.findMany.mockResolvedValue([
+      { id: 'pan-1', label: 'Self', panMasked: 'ABCDE****F' },
+      { id: 'pan-2', label: 'Mom', panMasked: 'XYZPA****Q' },
+    ]);
+    const now = new Date();
+    prisma.allotmentCheck.findMany
+      .mockResolvedValueOnce([
+        { savedPanId: 'pan-1', ipoId: 'ipo-1', status: AllotmentStatus.NOT_ALLOTTED, hasApplied: true },
+      ])
+      .mockResolvedValueOnce([
+        { savedPanId: 'pan-2', ipoId: 'ipo-1', status: AllotmentStatus.PENDING, hasApplied: true, allottedQuantity: null, latestAttemptStatus: AllotmentStatus.PENDING, source: 'MANUAL_APPLIED', checkedAt: now, errorCode: null, diagnosticMessage: null },
+        { savedPanId: 'pan-1', ipoId: 'ipo-1', status: AllotmentStatus.NOT_ALLOTTED, hasApplied: true, allottedQuantity: 0, latestAttemptStatus: AllotmentStatus.NOT_ALLOTTED, source: 'TEST', checkedAt: now, errorCode: null, diagnosticMessage: 'Not allotted' },
+      ]);
+
+    const res = await service.toggleApplied('ipo-1', 'user', { selectedPanIds: ['pan-1', 'pan-2'] });
+    expect(prisma.allotmentCheck.update).not.toHaveBeenCalled();
+    expect(prisma.allotmentCheck.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ savedPanId: 'pan-2', ipoId: 'ipo-1', hasApplied: true }),
+    }));
+    expect(res.panChecks.map((c: any) => c.panId)).toEqual(['pan-1', 'pan-2']);
+    expect(res.panChecks[0].status).toBe(AllotmentStatus.NOT_ALLOTTED);
+  });
+
+  it('excludes inactive IPOs from dashboard summary counts', async () => {
+    prisma.savedPan.findMany.mockResolvedValue([
+      { id: 'pan-1', label: 'Self', panMasked: 'ABCDE****F' },
+    ]);
+    prisma.allotmentCheck.findMany.mockResolvedValue([]);
+
+    await service.getDashboardSummary('user');
+    expect(prisma.allotmentCheck.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { savedPanId: { in: ['pan-1'] }, ipo: { isActive: true } },
+    }));
   });
 });

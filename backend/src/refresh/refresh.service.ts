@@ -8,6 +8,12 @@ import { lockUser } from '../common/user-lock';
 const ACTIVE = [JobStatus.QUEUED, JobStatus.IN_PROGRESS];
 const LEASE_MS = 2 * 60_000;
 
+interface RefreshCheckTask {
+  savedPanId: string;
+  rawPan: string;
+  ipo: IPO;
+}
+
 @Injectable()
 export class RefreshService implements OnModuleInit {
   private readonly logger = new Logger(RefreshService.name);
@@ -32,13 +38,23 @@ export class RefreshService implements OnModuleInit {
     });
   }
 
-  async triggerRefresh(userId: string, force = false) {
+  async triggerRefresh(userId: string, force = false, panId?: string) {
     await this.expireJobs(userId);
-    let work: { jobId: string; panId: string; rawPan: string; ipos: IPO[] } | undefined;
+    let work: { jobId: string; tasks: RefreshCheckTask[] } | undefined;
     const response = await this.prisma.$transaction(async (tx) => {
       await lockUser(tx, userId);
-      const pan = await this.panService.getDecryptedPanForInternalJob(userId, tx);
-      if (!pan) throw new BadRequestException('Please save your PAN card before running an allotment refresh');
+      const pans = await this.panService.getDecryptedPansForInternalJob(
+        userId,
+        panId ? [panId] : undefined,
+        tx,
+      );
+      if (panId && pans.length === 0) {
+        throw new NotFoundException('PAN card not found on your account');
+      }
+      if (pans.length === 0) {
+        throw new BadRequestException('Please add a PAN card before running an allotment refresh');
+      }
+
       const existing = await tx.refreshJob.findFirst({
         where: { userId, status: { in: ACTIVE } }, orderBy: { startedAt: 'desc' },
       });
@@ -46,12 +62,25 @@ export class RefreshService implements OnModuleInit {
         jobId: existing.id, status: existing.status, totalIpos: existing.totalIpos,
         message: 'A refresh job is already in progress.', isDuplicate: true,
       };
+
+      const panMap = new Map(pans.map((p) => [p.id, p]));
       const checks = await tx.allotmentCheck.findMany({
-        where: { savedPanId: pan.id, hasApplied: true, status: { not: AllotmentStatus.ALLOTTED } },
+        where: {
+          savedPanId: { in: pans.map((p) => p.id) },
+          hasApplied: true,
+          status: { not: AllotmentStatus.ALLOTTED },
+        },
         include: { ipo: true },
       });
-      const ipos = checks.filter(c => c.ipo.isActive).map(c => c.ipo);
-      const unresolved = checks.some(c => c.status === 'PENDING' || c.status === 'LOOKUP_FAILED');
+
+      const activeChecks = checks.filter((c) => c.ipo.isActive && panMap.has(c.savedPanId));
+      const tasks: RefreshCheckTask[] = activeChecks.map((c) => ({
+        savedPanId: c.savedPanId,
+        rawPan: panMap.get(c.savedPanId)!.rawPan,
+        ipo: c.ipo,
+      }));
+      const unresolved = activeChecks.some((c) => c.status === 'PENDING' || c.status === 'LOOKUP_FAILED');
+
       if (!force && !unresolved) {
         const last = await tx.refreshJob.findFirst({
           where: { userId, status: JobStatus.COMPLETED }, orderBy: { completedAt: 'desc' },
@@ -62,21 +91,24 @@ export class RefreshService implements OnModuleInit {
           message: 'Recent refresh completed.', cooldownRemainingSeconds: Math.ceil(remaining / 1000),
         };
       }
+
       const job = await tx.refreshJob.create({ data: {
-        userId, status: ipos.length ? JobStatus.QUEUED : JobStatus.COMPLETED,
-        totalIpos: ipos.length, heartbeatAt: new Date(),
-        completedAt: ipos.length ? null : new Date(),
+        userId, status: tasks.length ? JobStatus.QUEUED : JobStatus.COMPLETED,
+        totalIpos: tasks.length, heartbeatAt: new Date(),
+        completedAt: tasks.length ? null : new Date(),
       } });
-      if (ipos.length) work = { jobId: job.id, panId: pan.id, rawPan: pan.rawPan, ipos };
+      if (tasks.length) work = { jobId: job.id, tasks };
       return {
-        jobId: job.id, status: job.status, totalIpos: ipos.length,
-        message: ipos.length ? 'Allotment refresh started in background.' : 'All applied IPOs are up to date. No pending scans needed.',
+        jobId: job.id, status: job.status, totalIpos: tasks.length,
+        message: tasks.length
+          ? 'Allotment refresh started in background.'
+          : 'All applied IPOs are up to date. No pending scans needed.',
       };
     });
     // Never dispatch work until the admission transaction has committed.
     if (work) {
-      const { jobId, panId, rawPan, ipos } = work;
-      setImmediate(() => { void this.executeRefreshJob(jobId, userId, panId, rawPan, ipos); });
+      const { jobId, tasks } = work;
+      setImmediate(() => { void this.executeRefreshJob(jobId, userId, tasks); });
     }
     return response;
   }
@@ -88,7 +120,13 @@ export class RefreshService implements OnModuleInit {
     return job;
   }
 
-  private async persistResult(jobId: string, userId: string, savedPanId: string, ipoId: string, result: RegistrarCheckResult) {
+  private async persistResult(
+    jobId: string,
+    userId: string,
+    savedPanId: string,
+    ipoId: string,
+    result: RegistrarCheckResult,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       await lockUser(tx, userId);
       // Fence expired/cancelled workers before they can write any results.
@@ -97,8 +135,11 @@ export class RefreshService implements OnModuleInit {
         data: { heartbeatAt: new Date() },
       });
       if (!active.count) return false;
-      const pan = await tx.savedPan.findUnique({ where: { userId }, select: { id: true } });
-      if (pan?.id !== savedPanId) return false;
+      const pan = await tx.savedPan.findFirst({
+        where: { id: savedPanId, userId },
+        select: { id: true },
+      });
+      if (!pan) return false;
       const changed = await tx.allotmentCheck.updateMany({
         where: { savedPanId, ipoId, hasApplied: true, status: { not: AllotmentStatus.ALLOTTED } },
         data: {
@@ -116,7 +157,7 @@ export class RefreshService implements OnModuleInit {
     });
   }
 
-  private async executeRefreshJob(jobId: string, userId: string, savedPanId: string, rawPan: string, ipos: IPO[]) {
+  private async executeRefreshJob(jobId: string, userId: string, tasks: RefreshCheckTask[]) {
     try {
       const claimed = await this.prisma.refreshJob.updateMany({
         where: { id: jobId, status: JobStatus.QUEUED, heartbeatAt: { gte: new Date(Date.now() - LEASE_MS) } },
@@ -124,8 +165,8 @@ export class RefreshService implements OnModuleInit {
       });
       if (!claimed.count) return;
       let processedIpos = 0, allottedCount = 0, notAllottedCount = 0, pendingCount = 0, failedCount = 0;
-      for (let i = 0; i < ipos.length; i += 3) {
-        await Promise.all(ipos.slice(i, i + 3).map(async ipo => {
+      for (let i = 0; i < tasks.length; i += 3) {
+        await Promise.all(tasks.slice(i, i + 3).map(async ({ savedPanId, rawPan, ipo }) => {
           try {
             const check = await this.prisma.allotmentCheck.findUnique({
               where: { savedPanId_ipoId: { savedPanId, ipoId: ipo.id } },

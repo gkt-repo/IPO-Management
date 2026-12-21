@@ -80,6 +80,59 @@ String allotmentStatusLabel(AllotmentStatusEnum status) {
   }
 }
 
+class PanIpoCheckModel {
+  final String panId;
+  final String? label;
+  final String panMasked;
+  final bool hasApplied;
+  final AllotmentStatusEnum status;
+  final int? allottedQuantity;
+  final String? source;
+  final DateTime? lastCheckedAt;
+  final String? errorCode;
+  final String? diagnosticMessage;
+
+  PanIpoCheckModel({
+    required this.panId,
+    this.label,
+    required this.panMasked,
+    required this.hasApplied,
+    required this.status,
+    this.allottedQuantity,
+    this.source,
+    this.lastCheckedAt,
+    this.errorCode,
+    this.diagnosticMessage,
+  });
+
+  String get shortLabel =>
+      (label != null && label!.trim().isNotEmpty) ? label!.trim() : panMasked;
+
+  String get displayName => (label != null && label!.trim().isNotEmpty)
+      ? '${label!.trim()} ($panMasked)'
+      : panMasked;
+
+  factory PanIpoCheckModel.fromJson(Map<String, dynamic> json) {
+    final status = parseAllotmentStatus(json['status'] as String?);
+    final isAllotted = status == AllotmentStatusEnum.allotted;
+    final hasApplied = isAllotted || (json['hasApplied'] as bool? ?? false);
+    final checkedRaw = json['lastCheckedAt'] ?? json['checkedAt'];
+    return PanIpoCheckModel(
+      panId: json['panId'] as String,
+      label: json['label'] as String?,
+      panMasked: json['panMasked'] as String? ?? '**********',
+      hasApplied: hasApplied,
+      status: status,
+      allottedQuantity: (json['allottedQuantity'] as num?)?.toInt(),
+      source: json['source'] as String?,
+      lastCheckedAt:
+          checkedRaw is String ? DateTime.tryParse(checkedRaw) : null,
+      errorCode: json['errorCode'] as String?,
+      diagnosticMessage: json['diagnosticMessage'] as String?,
+    );
+  }
+}
+
 class IpoItemModel {
   final String id;
   final String? externalId;
@@ -102,6 +155,9 @@ class IpoItemModel {
   final DateTime? lastCheckedAt;
   final String? diagnosticMessage;
   final bool hasApplied;
+  final int appliedPanCount;
+  final int allottedPanCount;
+  final List<PanIpoCheckModel> panChecks;
   final bool?
   isUpcomingExplicit; // Legacy cached flag; never used for classification.
   final DateTime? biddingOpensAt;
@@ -129,10 +185,52 @@ class IpoItemModel {
     this.lastCheckedAt,
     this.diagnosticMessage,
     this.hasApplied = false,
+    this.appliedPanCount = 0,
+    this.allottedPanCount = 0,
+    this.panChecks = const [],
     this.isUpcomingExplicit,
     this.biddingOpensAt,
     this.biddingClosesAt,
   });
+
+  PanIpoCheckModel? checkForPan(String panId) {
+    for (final check in panChecks) {
+      if (check.panId == panId) return check;
+    }
+    return null;
+  }
+
+  /// Project this IPO's allotment state for a specific PAN, or return the
+  /// aggregated multi-PAN item when [panId] is null.
+  IpoItemModel forPan(String? panId) {
+    if (panId == null) return this;
+    final check = checkForPan(panId);
+    if (check == null) {
+      return copyWith(
+        status: AllotmentStatusEnum.notApplied,
+        hasApplied: false,
+        appliedPanCount: 0,
+        allottedPanCount: 0,
+        panChecks: const [],
+        clearAllottedQuantity: true,
+        clearLastCheckedAt: true,
+        clearDiagnosticMessage: true,
+      );
+    }
+    return copyWith(
+      status: check.status,
+      hasApplied: check.hasApplied,
+      allottedQuantity: check.allottedQuantity,
+      clearAllottedQuantity: check.allottedQuantity == null,
+      lastCheckedAt: check.lastCheckedAt,
+      clearLastCheckedAt: check.lastCheckedAt == null,
+      diagnosticMessage: check.diagnosticMessage,
+      clearDiagnosticMessage: check.diagnosticMessage == null,
+      appliedPanCount: check.hasApplied ? 1 : 0,
+      allottedPanCount: check.status == AllotmentStatusEnum.allotted ? 1 : 0,
+      panChecks: [check],
+    );
+  }
 
   DateTime? get opensAt => biddingOpensAt ?? biddingTime(openDate, 10);
   DateTime? get closesAt =>
@@ -232,6 +330,10 @@ class IpoItemModel {
     final status = parseAllotmentStatus(json['status'] as String?);
     final isAllotted = status == AllotmentStatusEnum.allotted;
     final hasApplied = isAllotted || (json['hasApplied'] as bool? ?? false);
+    final rawChecks = json['panChecks'] as List? ?? [];
+    final panChecks = rawChecks
+        .map((c) => PanIpoCheckModel.fromJson(c as Map<String, dynamic>))
+        .toList();
 
     return IpoItemModel(
       id: json['id'] as String,
@@ -265,12 +367,17 @@ class IpoItemModel {
       registrar: json['registrar'] as String? ?? 'UNKNOWN',
       officialVerificationUrl: json['officialVerificationUrl'] as String? ?? '',
       status: status,
-      allottedQuantity: json['allottedQuantity'] as int?,
+      allottedQuantity: (json['allottedQuantity'] as num?)?.toInt(),
       lastCheckedAt: json['lastCheckedAt'] != null
           ? DateTime.tryParse(json['lastCheckedAt'])
           : null,
       diagnosticMessage: json['diagnosticMessage'] as String?,
       hasApplied: hasApplied,
+      appliedPanCount:
+          (json['appliedPanCount'] as num?)?.toInt() ?? (hasApplied ? 1 : 0),
+      allottedPanCount:
+          (json['allottedPanCount'] as num?)?.toInt() ?? (isAllotted ? 1 : 0),
+      panChecks: panChecks,
       isUpcomingExplicit: json['isUpcoming'] as bool?,
       biddingOpensAt: DateTime.tryParse(
         json['biddingOpensAt'] as String? ?? '',
@@ -300,9 +407,15 @@ class IpoItemModel {
     String? officialVerificationUrl,
     AllotmentStatusEnum? status,
     int? allottedQuantity,
+    bool clearAllottedQuantity = false,
     DateTime? lastCheckedAt,
+    bool clearLastCheckedAt = false,
     String? diagnosticMessage,
+    bool clearDiagnosticMessage = false,
     bool? hasApplied,
+    int? appliedPanCount,
+    int? allottedPanCount,
+    List<PanIpoCheckModel>? panChecks,
     bool? isUpcomingExplicit,
   }) {
     return IpoItemModel(
@@ -324,10 +437,18 @@ class IpoItemModel {
       officialVerificationUrl:
           officialVerificationUrl ?? this.officialVerificationUrl,
       status: status ?? this.status,
-      allottedQuantity: allottedQuantity ?? this.allottedQuantity,
-      lastCheckedAt: lastCheckedAt ?? this.lastCheckedAt,
-      diagnosticMessage: diagnosticMessage ?? this.diagnosticMessage,
+      allottedQuantity: clearAllottedQuantity
+          ? null
+          : allottedQuantity ?? this.allottedQuantity,
+      lastCheckedAt:
+          clearLastCheckedAt ? null : lastCheckedAt ?? this.lastCheckedAt,
+      diagnosticMessage: clearDiagnosticMessage
+          ? null
+          : diagnosticMessage ?? this.diagnosticMessage,
       hasApplied: hasApplied ?? this.hasApplied,
+      appliedPanCount: appliedPanCount ?? this.appliedPanCount,
+      allottedPanCount: allottedPanCount ?? this.allottedPanCount,
+      panChecks: panChecks ?? this.panChecks,
       isUpcomingExplicit: isUpcomingExplicit ?? this.isUpcomingExplicit,
       biddingOpensAt: openDate == null ? biddingOpensAt : null,
       biddingClosesAt: closeDate == null && issueType == null
@@ -339,6 +460,9 @@ class IpoItemModel {
 
 class AllotmentHistoryItemModel {
   final String id;
+  final String? savedPanId;
+  final String? panMasked;
+  final String? panLabel;
   final AllotmentStatusEnum status;
   final int? allottedQuantity;
   final String source;
@@ -348,6 +472,9 @@ class AllotmentHistoryItemModel {
 
   AllotmentHistoryItemModel({
     required this.id,
+    this.savedPanId,
+    this.panMasked,
+    this.panLabel,
     required this.status,
     this.allottedQuantity,
     required this.source,
@@ -356,11 +483,22 @@ class AllotmentHistoryItemModel {
     required this.timestamp,
   });
 
+  String? get panDisplayName {
+    final label = panLabel?.trim();
+    if (label != null && label.isNotEmpty && panMasked != null) {
+      return '$label ($panMasked)';
+    }
+    return label?.isNotEmpty == true ? label : panMasked;
+  }
+
   factory AllotmentHistoryItemModel.fromJson(Map<String, dynamic> json) {
     return AllotmentHistoryItemModel(
       id: json['id'] as String,
+      savedPanId: json['savedPanId'] as String?,
+      panMasked: json['panMasked'] as String?,
+      panLabel: json['panLabel'] as String?,
       status: parseAllotmentStatus(json['status'] as String?),
-      allottedQuantity: json['allottedQuantity'] as int?,
+      allottedQuantity: (json['allottedQuantity'] as num?)?.toInt(),
       source: json['source'] as String? ?? 'PEEK',
       errorCode: json['errorCode'] as String?,
       diagnosticMessage: json['diagnosticMessage'] as String?,

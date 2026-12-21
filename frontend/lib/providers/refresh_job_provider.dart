@@ -71,15 +71,15 @@ class RefreshJobNotifier extends Notifier<RefreshJobState> {
   }
 
   /// Manual refresh button trigger.
-  Future<void> triggerManualRefresh() async {
+  Future<void> triggerManualRefresh({String? panId}) async {
     if (state.isRefreshing) return;
-    await startRefresh(force: true);
+    await startRefresh(force: true, panId: panId);
   }
 
   bool _isCurrent(AccountSession session) =>
       ref.mounted && identical(ref.read(accountSessionProvider), session);
 
-  Future<void> startRefresh({required bool force}) async {
+  Future<void> startRefresh({required bool force, String? panId}) async {
     final session = ref.read(accountSessionProvider);
     if (session.userId == null) return;
     state = state.copyWith(
@@ -90,8 +90,9 @@ class RefreshJobNotifier extends Notifier<RefreshJobState> {
     );
 
     try {
+      final panParam = panId != null ? '&panId=$panId' : '';
       final res = await _apiClient.dio.post(
-        '${ApiConstants.refresh}?force=${force ? "true" : "false"}',
+        '${ApiConstants.refresh}?force=${force ? "true" : "false"}$panParam',
       );
 
       if (!_isCurrent(session)) return;
@@ -150,7 +151,7 @@ class RefreshJobNotifier extends Notifier<RefreshJobState> {
         state = state.copyWith(
           processedIpos: processed,
           totalIpos: total,
-          statusMessage: 'Checked $processed of $total IPOs...',
+          statusMessage: 'Checked $processed of $total PAN checks...',
         );
 
         if (status == 'COMPLETED' || status == 'FAILED') {

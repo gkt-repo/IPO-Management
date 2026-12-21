@@ -7,34 +7,48 @@ import '../core/models/pan_model.dart';
 
 class PanState {
   final bool isLoading;
-  final bool hasPan;
-  final SavedPanModel? pan;
+  final List<SavedPanModel> pans;
+  final String? selectedPanId; // null means All PANs
   final String? errorMessage;
-  final bool replaceRequired;
+  final bool isDuplicatePan;
 
   PanState({
     required this.isLoading,
-    required this.hasPan,
-    this.pan,
+    this.pans = const [],
+    this.selectedPanId,
     this.errorMessage,
-    this.replaceRequired = false,
+    this.isDuplicatePan = false,
   });
 
-  factory PanState.initial() => PanState(isLoading: false, hasPan: false);
+  bool get hasPan => pans.isNotEmpty;
+  int get panCount => pans.length;
+
+  SavedPanModel? get selectedPan {
+    if (selectedPanId == null) return null;
+    for (final p in pans) {
+      if (p.id == selectedPanId) return p;
+    }
+    return null;
+  }
+
+  factory PanState.initial() => PanState(isLoading: false, pans: const []);
 
   PanState copyWith({
     bool? isLoading,
-    bool? hasPan,
-    SavedPanModel? pan,
+    List<SavedPanModel>? pans,
+    String? selectedPanId,
+    bool clearSelectedPanId = false,
     String? errorMessage,
-    bool? replaceRequired,
+    bool? isDuplicatePan,
   }) {
     return PanState(
       isLoading: isLoading ?? this.isLoading,
-      hasPan: hasPan ?? this.hasPan,
-      pan: hasPan == false ? null : pan ?? this.pan,
+      pans: pans ?? this.pans,
+      selectedPanId: clearSelectedPanId
+          ? null
+          : selectedPanId ?? this.selectedPanId,
       errorMessage: errorMessage,
-      replaceRequired: replaceRequired ?? this.replaceRequired,
+      isDuplicatePan: isDuplicatePan ?? this.isDuplicatePan,
     );
   }
 }
@@ -51,57 +65,74 @@ class PanNotifier extends Notifier<PanState> {
   bool _isCurrent(AccountSession session) =>
       ref.mounted && identical(ref.read(accountSessionProvider), session);
 
-  Future<void> fetchSavedPan() async {
+  Future<void> fetchSavedPans() async {
     final session = ref.read(accountSessionProvider);
     if (session.userId == null) return;
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
       final res = await _apiClient.dio.get(ApiConstants.pan);
       if (!_isCurrent(session)) return;
-      final hasPan = res.data['hasPan'] as bool? ?? false;
-      final panData = res.data['pan'];
+      final pansJson = res.data['pans'] as List?;
+      final List<SavedPanModel> pans;
+      if (pansJson != null) {
+        pans = pansJson
+            .map((p) => SavedPanModel.fromJson(p as Map<String, dynamic>))
+            .toList();
+      } else if (res.data['pan'] != null) {
+        pans = [
+          SavedPanModel.fromJson(res.data['pan'] as Map<String, dynamic>),
+        ];
+      } else {
+        pans = const [];
+      }
+
+      final stillExists = state.selectedPanId != null &&
+          pans.any((p) => p.id == state.selectedPanId);
+
       state = state.copyWith(
         isLoading: false,
-        hasPan: hasPan,
-        pan: panData != null ? SavedPanModel.fromJson(panData) : null,
+        pans: pans,
+        clearSelectedPanId: !stillExists,
+        isDuplicatePan: false,
       );
     } catch (e) {
       if (!_isCurrent(session)) return;
       state = state.copyWith(
         isLoading: false,
-        errorMessage: 'Failed to fetch saved PAN',
+        errorMessage: 'Failed to fetch saved PANs',
       );
     }
   }
 
-  Future<bool> savePan({
+  Future<bool> addPan({
     required String pan,
     required bool consent,
-    bool confirmReplace = false,
+    String? label,
   }) async {
     final session = ref.read(accountSessionProvider);
     if (session.userId == null) return false;
     state = state.copyWith(
       isLoading: true,
       errorMessage: null,
-      replaceRequired: false,
+      isDuplicatePan: false,
     );
     try {
+      final cleanLabel = label?.trim();
       final res = await _apiClient.dio.post(
         ApiConstants.pan,
         data: {
           'pan': pan.trim().toUpperCase(),
           'consent': consent,
-          'confirmReplace': confirmReplace,
+          if (cleanLabel != null && cleanLabel.isNotEmpty) 'label': cleanLabel,
         },
       );
       if (!_isCurrent(session)) return false;
-      final panModel = SavedPanModel.fromJson(res.data['pan']);
+      final panModel =
+          SavedPanModel.fromJson(res.data['pan'] as Map<String, dynamic>);
       state = state.copyWith(
         isLoading: false,
-        hasPan: true,
-        pan: panModel,
-        replaceRequired: false,
+        pans: [...state.pans, panModel],
+        isDuplicatePan: false,
       );
       return true;
     } on DioException catch (e) {
@@ -109,13 +140,12 @@ class PanNotifier extends Notifier<PanState> {
       if (e.response?.statusCode == 409) {
         state = state.copyWith(
           isLoading: false,
-          replaceRequired: true,
-          errorMessage:
-              'A PAN is already linked to this account. Confirm replacement to proceed.',
+          isDuplicatePan: true,
+          errorMessage: 'This PAN card is already added to your account.',
         );
         return false;
       }
-      final msg = e.response?.data?['message'] ?? 'Failed to save PAN';
+      final msg = e.response?.data?['message'] ?? 'Failed to add PAN';
       state = state.copyWith(
         isLoading: false,
         errorMessage: msg is List ? msg.join(', ') : msg.toString(),
@@ -125,20 +155,57 @@ class PanNotifier extends Notifier<PanState> {
       if (!_isCurrent(session)) return false;
       state = state.copyWith(
         isLoading: false,
-        errorMessage: 'Unexpected error saving PAN',
+        errorMessage: 'Unexpected error adding PAN',
       );
       return false;
     }
   }
 
-  Future<bool> deletePan() async {
+  Future<bool> updatePanLabel({
+    required String panId,
+    String? label,
+  }) async {
     final session = ref.read(accountSessionProvider);
     if (session.userId == null) return false;
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
-      await _apiClient.dio.delete(ApiConstants.pan);
+      final res = await _apiClient.dio.patch(
+        '${ApiConstants.pan}/$panId',
+        data: {'label': label?.trim() ?? ''},
+      );
       if (!_isCurrent(session)) return false;
-      state = state.copyWith(isLoading: false, hasPan: false, pan: null);
+      final updated =
+          SavedPanModel.fromJson(res.data['pan'] as Map<String, dynamic>);
+      state = state.copyWith(
+        isLoading: false,
+        pans: state.pans
+            .map((p) => p.id == panId ? updated : p)
+            .toList(),
+      );
+      return true;
+    } catch (e) {
+      if (!_isCurrent(session)) return false;
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: 'Failed to update PAN label',
+      );
+      return false;
+    }
+  }
+
+  Future<bool> deletePan(String panId) async {
+    final session = ref.read(accountSessionProvider);
+    if (session.userId == null) return false;
+    state = state.copyWith(isLoading: true, errorMessage: null);
+    try {
+      await _apiClient.dio.delete('${ApiConstants.pan}/$panId');
+      if (!_isCurrent(session)) return false;
+      final remaining = state.pans.where((p) => p.id != panId).toList();
+      state = state.copyWith(
+        isLoading: false,
+        pans: remaining,
+        clearSelectedPanId: state.selectedPanId == panId,
+      );
       return true;
     } catch (e) {
       if (!_isCurrent(session)) return false;
@@ -148,6 +215,12 @@ class PanNotifier extends Notifier<PanState> {
       );
       return false;
     }
+  }
+
+  void selectPanFilter(String? panId) {
+    state = panId == null
+        ? state.copyWith(clearSelectedPanId: true, errorMessage: state.errorMessage)
+        : state.copyWith(selectedPanId: panId, errorMessage: state.errorMessage);
   }
 }
 

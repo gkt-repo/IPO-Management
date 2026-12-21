@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ipo_tracker/core/models/ipo_model.dart';
+import 'package:ipo_tracker/core/models/pan_model.dart';
 import 'package:ipo_tracker/providers/ipo_provider.dart';
 import 'package:ipo_tracker/providers/pan_provider.dart';
 import 'package:ipo_tracker/providers/refresh_job_provider.dart';
@@ -29,9 +30,14 @@ class TestIpos extends IpoListNotifier {
 
 class TestPan extends PanNotifier {
   @override
-  PanState build() => PanState(isLoading: false, hasPan: true);
+  PanState build() => PanState(
+    isLoading: false,
+    pans: [
+      SavedPanModel(id: 'pan-1', label: 'Self', panMasked: 'ABCDE****F', consentGiven: true),
+    ],
+  );
   @override
-  Future<void> fetchSavedPan() async {}
+  Future<void> fetchSavedPans() async {}
 }
 
 class TestRefresh extends RefreshJobNotifier {

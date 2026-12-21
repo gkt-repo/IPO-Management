@@ -1,11 +1,11 @@
 # Personal Indian IPO Allotment Tracker
 
-A production-ready, full-stack application designed to securely track Mainboard and SME Indian IPO allotment results for an individual investor's single PAN card.
+A production-ready, full-stack application designed to securely track Mainboard and SME Indian IPO allotment results across one or more PAN cards.
 
 ## Key Features
 
-1. **Strict Single-PAN Security**:
-   - Exactly one PAN card per user account enforced by PostgreSQL schema constraints.
+1. **Multi-PAN Encrypted Security**:
+   - Add and track multiple PAN cards per user account (with optional labels and per-user uniqueness via HMAC fingerprint).
    - Application-layer authenticated **AES-256-GCM encryption** with ephemeral decryption.
    - Non-reversible **HMAC-SHA256 fingerprint** for fast queries.
    - Decrypted PANs are never exposed in ordinary API responses or logged to disk.
@@ -46,7 +46,7 @@ IPO/
 │   │   └── migrations/
 │   ├── src/
 │   │   ├── auth/             # JWT auth & registration
-│   │   ├── pan/              # Single PAN encryption & consent service
+│   │   ├── pan/              # Multi-PAN encryption & consent service
 │   │   ├── ipo/              # IPO catalogue & dashboard summary
 │   │   ├── refresh/          # Async job manager & cooldown engine
 │   │   ├── peek/             # PEEK microservice client & native fallback
@@ -163,7 +163,7 @@ updated backend and refresh the client to apply the data corrections.
 Refresh jobs use a `heartbeatAt` column and a two-minute lease. Progress polling
 or a new refresh recovers expired jobs after a crash. PostgreSQL serializes
 refresh admission per user; cancelled or expired workers cannot save late results.
-Replacing a PAN creates a new saved-PAN identity and cancels active scans.
+Deleting a PAN cancels active scans so delayed results cannot attach to removed PANs.
 
 Before running this version locally, run `npm run prisma:generate` and
 `npm run prisma:push` in `backend`. Docker startup already pushes the schema.

@@ -115,4 +115,27 @@ describe('registrar response validation', () => {
     expect(result.status).toBe(status);
     expect(result.sharesAllotted).toBe(quantity);
   });
+
+  it('returns null for empty KFintech lookup instead of matching first cache entry', async () => {
+    expect(await new PeekService().resolveKFintechClientId('   ')).toBeNull();
+  });
+
+  it('retries KFintech discovery when previous attempt returned no issues', async () => {
+    const svc = new PeekService();
+    const discoverSpy = jest.spyOn(svc, 'discoverKFintechIpos').mockResolvedValue([]);
+    await svc.resolveKFintechClientId('brand-new-unknown-ipo');
+    await svc.resolveKFintechClientId('brand-new-unknown-ipo');
+    expect(discoverSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends registrar-qualified numeric client ID to PEEK service', async () => {
+    const fetchSpy = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({ status: 'allotted', shares_allotted: 10, registrar: 'mufg_intime', message: 'ok' }),
+    })) as any;
+    global.fetch = fetchSpy;
+    const result = await new PeekService().checkAllotment('ABCDE1234F', 'Example IPO', 'MUFG_INTIME', '12345');
+    expect(result.status).toBe('ALLOTTED');
+    expect(JSON.parse(fetchSpy.mock.calls[0][1].body)).toEqual({ pan: 'ABCDE1234F', ipo: 'mufg_intime:12345' });
+  });
 });

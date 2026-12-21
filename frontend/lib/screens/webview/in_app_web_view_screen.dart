@@ -26,16 +26,19 @@ class _InAppWebViewScreenState extends State<InAppWebViewScreen> {
       ..setNavigationDelegate(
         NavigationDelegate(
           onProgress: (progress) {
+            if (!mounted) return;
             setState(() {
               _loadingProgress = progress / 100.0;
             });
           },
           onPageStarted: (_) {
+            if (!mounted) return;
             setState(() {
               _isLoading = true;
             });
           },
           onPageFinished: (_) {
+            if (!mounted) return;
             setState(() {
               _isLoading = false;
             });

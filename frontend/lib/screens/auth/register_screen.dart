@@ -104,7 +104,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Link your single PAN card to begin automated allotment tracking',
+                    'Add one or more PAN cards to begin automated allotment tracking',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
                   ),

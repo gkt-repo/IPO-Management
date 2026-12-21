@@ -57,11 +57,15 @@ void main() {
             requestOptions: options,
             data: {
               'hasPan': true,
-              'pan': {
-                'id': 'pan-a',
-                'panMasked': 'ABCDE****F',
-                'consentGiven': true,
-              },
+              'count': 1,
+              'pans': [
+                {
+                  'id': 'pan-a',
+                  'label': 'Self',
+                  'panMasked': 'ABCDE****F',
+                  'consentGiven': true,
+                },
+              ],
             },
           ),
         );
@@ -92,12 +96,12 @@ void main() {
     'logout clears account state and the next login cannot use another account cache',
     () async {
       await container.read(ipoListProvider.notifier).fetchIposAndSummary();
-      await container.read(panProvider.notifier).fetchSavedPan();
+      await container.read(panProvider.notifier).fetchSavedPans();
       expect(container.read(ipoListProvider).ipos.single.allottedQuantity, 100);
       expect(container.read(panProvider).hasPan, isTrue);
       await container.read(authProvider.notifier).logout();
       expect(container.read(ipoListProvider).ipos, isEmpty);
-      expect(container.read(panProvider).pan, isNull);
+      expect(container.read(panProvider).pans, isEmpty);
       expect(container.read(refreshJobProvider).isRefreshing, isFalse);
       expect(
         await const FlutterSecureStorage().read(key: 'cached_ipos_list'),
@@ -160,7 +164,7 @@ void main() {
       requests[options.path] = (options, handler);
       if (requests.length == 2) started.complete();
     };
-    final pan = container.read(panProvider.notifier).fetchSavedPan();
+    final pan = container.read(panProvider.notifier).fetchSavedPans();
     final refresh = container
         .read(refreshJobProvider.notifier)
         .triggerManualRefresh();
@@ -173,14 +177,17 @@ void main() {
           data: entry.key.endsWith('/pan')
               ? {
                   'hasPan': true,
-                  'pan': {'id': 'old-pan', 'panMasked': 'ABCDE****F'},
+                  'count': 1,
+                  'pans': [
+                    {'id': 'old-pan', 'panMasked': 'ABCDE****F'},
+                  ],
                 }
               : {'jobId': 'old-job', 'status': 'QUEUED'},
         ),
       );
     }
     await Future.wait([pan, refresh]);
-    expect(container.read(panProvider).pan, isNull);
+    expect(container.read(panProvider).pans, isEmpty);
     expect(container.read(refreshJobProvider).activeJobId, isNull);
     expect(container.read(refreshJobProvider).isRefreshing, isFalse);
   });
@@ -190,6 +197,7 @@ void main() {
     await container.read(ipoListProvider.notifier).fetchIposAndSummary();
     expect(container.read(ipoListProvider).ipos, isEmpty);
   });
+
   test('a stale auth check cannot log out a newer session', () async {
     final started = Completer<void>();
     late RequestOptions oldOptions;
@@ -213,5 +221,4 @@ void main() {
     expect(container.read(accountSessionProvider).userId, 'b');
     expect(await ApiClient().getToken(), 'account-b-token');
   });
-
 }

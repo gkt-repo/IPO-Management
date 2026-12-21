@@ -6,10 +6,16 @@ const ipo = { id: 'ipo-1', name: 'Example', registrar: 'KFINTECH', isActive: tru
 const result = { status: 'ALLOTTED', sharesAllotted: 10, source: 'TEST', message: 'Shares allotted' };
 
 // Transaction queue models the per-user PostgreSQL row lock. No registrar call
-// occurs while this lock is held, so PAN replacement can race an open request.
-function fixture() {
-  let savedPan: any = { id: 'pan-old', userId: 'user', encryptedPan: 'ABCDE1234F' };
-  let check: any = { savedPanId: 'pan-old', ipoId: ipo.id, ipo, hasApplied: true, status: 'PENDING' };
+// occurs while this lock is held, so PAN deletion can race an open request.
+function fixture(initialPans = [{ id: 'pan-old', userId: 'user', label: 'Self', encryptedPan: 'ABCDE1234F', panMasked: 'ABCDE****F' }]) {
+  const savedPans: any[] = initialPans.map(p => ({ ...p }));
+  let checks: any[] = savedPans.map(p => ({
+    savedPanId: p.id,
+    ipoId: ipo.id,
+    ipo,
+    hasApplied: true,
+    status: 'PENDING',
+  }));
   let queue = Promise.resolve();
   const jobs: any[] = [], history: any[] = [];
   const matches = (job: any, where: any) => (!where.id || job.id === where.id) &&
@@ -17,6 +23,18 @@ function fixture() {
     (!where.status || (typeof where.status === 'string' ? job.status === where.status : where.status.in.includes(job.status))) &&
     (!where.heartbeatAt?.lt || job.heartbeatAt < where.heartbeatAt.lt) &&
     (!where.heartbeatAt?.gte || job.heartbeatAt >= where.heartbeatAt.gte);
+
+  const matchSavedPan = (p: any, where: any = {}) =>
+    (!where.id || (typeof where.id === 'string' ? p.id === where.id : where.id.in.includes(p.id))) &&
+    (!where.userId || p.userId === where.userId) &&
+    (!where.panFingerprint || p.panFingerprint === where.panFingerprint);
+
+  const matchCheck = (c: any, where: any = {}) =>
+    (!where.savedPanId || (typeof where.savedPanId === 'string' ? c.savedPanId === where.savedPanId : where.savedPanId.in.includes(c.savedPanId))) &&
+    (!where.ipoId || c.ipoId === where.ipoId) &&
+    (where.hasApplied === undefined || c.hasApplied === where.hasApplied) &&
+    (!where.status || (typeof where.status === 'string' ? c.status === where.status : c.status !== where.status.not));
+
   const db: any = {
     $queryRaw: jest.fn(async () => []),
     $transaction: jest.fn(fn => {
@@ -25,9 +43,21 @@ function fixture() {
       return run;
     }),
     savedPan: {
-      findUnique: jest.fn(async () => savedPan),
-      delete: jest.fn(async () => { savedPan = null; check = null; history.length = 0; }),
-      create: jest.fn(async ({ data }) => savedPan = { id: 'pan-new', ...data }),
+      findMany: jest.fn(async ({ where } = {}) => savedPans.filter(p => matchSavedPan(p, where))),
+      findFirst: jest.fn(async ({ where } = {}) => savedPans.find(p => matchSavedPan(p, where)) ?? null),
+      delete: jest.fn(async ({ where }) => {
+        const idx = savedPans.findIndex(p => p.id === where.id);
+        if (idx >= 0) savedPans.splice(idx, 1);
+        checks = checks.filter(c => c.savedPanId !== where.id);
+        for (let i = history.length - 1; i >= 0; i--) {
+          if (history[i].savedPanId === where.id) history.splice(i, 1);
+        }
+      }),
+      create: jest.fn(async ({ data }) => {
+        const p = { id: `pan-${savedPans.length + 1}`, ...data };
+        savedPans.push(p);
+        return p;
+      }),
     },
     refreshJob: {
       findFirst: jest.fn(async ({ where }) => jobs.find(j => matches(j, where)) ?? null),
@@ -38,11 +68,15 @@ function fixture() {
       }),
     },
     allotmentCheck: {
-      findMany: jest.fn(async () => check ? [check] : []),
-      findUnique: jest.fn(async () => check),
+      findMany: jest.fn(async ({ where } = {}) => checks.filter(c => matchCheck(c, where))),
+      findUnique: jest.fn(async ({ where }) => {
+        const key = where.savedPanId_ipoId;
+        return checks.find(c => c.savedPanId === key.savedPanId && c.ipoId === key.ipoId) ?? null;
+      }),
       updateMany: jest.fn(async ({ where, data }) => {
-        if (!check || check.savedPanId !== where.savedPanId || !check.hasApplied || check.status === 'ALLOTTED') return { count: 0 };
-        Object.assign(check, data); return { count: 1 };
+        const targets = checks.filter(c => matchCheck(c, where));
+        targets.forEach(c => Object.assign(c, data));
+        return { count: targets.length };
       }),
     },
     allotmentHistory: { create: jest.fn(async ({ data }) => { history.push(data); }) },
@@ -51,10 +85,14 @@ function fixture() {
   const pan = new PanService(db, encryption);
   const peek: any = { checkAllotment: jest.fn(async () => result) };
   const service = new RefreshService(db, pan, peek);
-  return { db, pan, peek, service, jobs, history, getCheck: () => check };
+  return {
+    db, pan, peek, service, jobs, history,
+    getCheck: (panId = 'pan-old') => checks.find(c => c.savedPanId === panId) ?? null,
+    getChecks: () => checks,
+  };
 }
 
-describe('refresh admission and recovery', () => {
+describe('refresh admission and recovery (Multi-PAN)', () => {
   it('deduplicates two concurrent requests, even from separate service instances', async () => {
     const f = fixture();
     const second = new RefreshService(f.db, f.pan, f.peek);
@@ -68,17 +106,59 @@ describe('refresh admission and recovery', () => {
     expect(f.jobs[0].status).toBe('COMPLETED');
   });
 
-  it.each(['replace', 'delete'])('discards an old-PAN result after %s during lookup', async action => {
+  it('refreshes multiple PANs in a single job and records independent outcomes', async () => {
+    const f = fixture([
+      { id: 'pan-1', userId: 'user', label: 'Self', encryptedPan: 'ABCDE1234F', panMasked: 'ABCDE****F' },
+      { id: 'pan-2', userId: 'user', label: 'Mom', encryptedPan: 'XYZPA5678Q', panMasked: 'XYZPA****Q' },
+    ]);
+    f.peek.checkAllotment.mockImplementation(async (rawPan: string) => {
+      if (rawPan === 'ABCDE1234F') {
+        return { status: 'ALLOTTED', sharesAllotted: 14, source: 'TEST', message: 'Allotted 14' };
+      }
+      return { status: 'NOT_ALLOTTED', sharesAllotted: 0, source: 'TEST', message: 'Not allotted' };
+    });
+
+    const response = await f.service.triggerRefresh('user', true);
+    expect(response.totalIpos).toBe(2);
+    await flush();
+
+    expect(f.peek.checkAllotment).toHaveBeenCalledTimes(2);
+    expect(f.getCheck('pan-1').status).toBe('ALLOTTED');
+    expect(f.getCheck('pan-1').allottedQuantity).toBe(14);
+    expect(f.getCheck('pan-2').status).toBe('NOT_ALLOTTED');
+    expect(f.getCheck('pan-2').allottedQuantity).toBe(0);
+    expect(f.history).toHaveLength(2);
+    expect(f.jobs[0].status).toBe('COMPLETED');
+    expect(f.jobs[0].allottedCount).toBe(1);
+    expect(f.jobs[0].notAllottedCount).toBe(1);
+  });
+
+  it('can refresh a specific PAN via panId without scanning other PANs', async () => {
+    const f = fixture([
+      { id: 'pan-1', userId: 'user', label: 'Self', encryptedPan: 'ABCDE1234F', panMasked: 'ABCDE****F' },
+      { id: 'pan-2', userId: 'user', label: 'Mom', encryptedPan: 'XYZPA5678Q', panMasked: 'XYZPA****Q' },
+    ]);
+
+    const response = await f.service.triggerRefresh('user', true, 'pan-2');
+    expect(response.totalIpos).toBe(1);
+    await flush();
+
+    expect(f.peek.checkAllotment).toHaveBeenCalledTimes(1);
+    expect(f.peek.checkAllotment).toHaveBeenCalledWith('XYZPA5678Q', 'Example', 'KFINTECH', undefined);
+    expect(f.getCheck('pan-1').status).toBe('PENDING');
+    expect(f.getCheck('pan-2').status).toBe('ALLOTTED');
+  });
+
+  it('discards an old-PAN result after delete during lookup', async () => {
     const f = fixture();
     let release!: (value: any) => void;
     f.peek.checkAllotment.mockImplementation(() => new Promise(r => { release = r; }));
     await f.service.triggerRefresh('user', true);
     await flush();
-    if (action === 'replace') await f.pan.savePan('user', { pan: 'XYZPA5678Q', consent: true, confirmReplace: true });
-    else await f.pan.deleteSavedPan('user');
+    await f.pan.deleteSavedPan('user', 'pan-old');
     release(result);
     await flush();
-    expect(f.getCheck()).toBeNull();
+    expect(f.getCheck('pan-old')).toBeNull();
     expect(f.history).toHaveLength(0);
     expect(f.jobs[0].status).toBe('FAILED');
   });

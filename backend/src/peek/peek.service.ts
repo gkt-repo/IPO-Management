@@ -35,6 +35,7 @@ export class PeekService {
 
   async resolveKFintechClientId(nameOrId: string): Promise<string | null> {
     const q = nameOrId.toLowerCase().trim();
+    if (!q) return null;
     if (this.kfinClientCache.has(q)) {
       return this.kfinClientCache.get(q)!;
     }
@@ -45,8 +46,10 @@ export class PeekService {
     }
     // Refresh catalogue if expired
     if (Date.now() > this.kfinCacheExpiry) {
-      await this.discoverKFintechIpos();
-      this.kfinCacheExpiry = Date.now() + 3600 * 1000;
+      const discovered = await this.discoverKFintechIpos();
+      if (discovered.length > 0) {
+        this.kfinCacheExpiry = Date.now() + 3600 * 1000;
+      }
       for (const [k, v] of this.kfinClientCache.entries()) {
         if (k.includes(q) || q.includes(k)) {
           return v;
@@ -67,8 +70,17 @@ export class PeekService {
     externalId?: string,
   ): Promise<RegistrarCheckResult> {
     // 1. Attempt check via PEEK FastAPI service
+    const normalizedReg = (registrarName || '').toUpperCase();
+    const peekRegistrar = normalizedReg.includes('KFIN')
+      ? 'kfintech'
+      : (normalizedReg.includes('MUFG') || normalizedReg.includes('LINK'))
+        ? 'mufg_intime'
+        : null;
+    const peekQuery = externalId && peekRegistrar && /^\d+$/.test(externalId)
+      ? `${peekRegistrar}:${externalId}`
+      : (externalId || ipoName);
     try {
-      const peekResult = await this.queryPeekService(rawPan, externalId || ipoName);
+      const peekResult = await this.queryPeekService(rawPan, peekQuery);
       if (peekResult) {
         return peekResult;
       }
@@ -77,7 +89,6 @@ export class PeekService {
     }
 
     // 2. Direct Registrar Adapter Execution
-    const normalizedReg = (registrarName || '').toUpperCase();
     if (normalizedReg.includes('KFIN')) {
       return this.checkKFintechDirect(rawPan, externalId, ipoName);
     } else if (normalizedReg.includes('MUFG') || normalizedReg.includes('LINK')) {

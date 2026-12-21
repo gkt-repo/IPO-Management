@@ -12,9 +12,10 @@ export class RefreshController {
   async triggerRefresh(
     @CurrentUser() user: { id: string },
     @Query('force') force?: string,
+    @Query('panId') panId?: string,
   ) {
     const isForce = force === 'true' || force === '1';
-    return this.refreshService.triggerRefresh(user.id, isForce);
+    return this.refreshService.triggerRefresh(user.id, isForce, panId || undefined);
   }
 
   @Get(':jobId')

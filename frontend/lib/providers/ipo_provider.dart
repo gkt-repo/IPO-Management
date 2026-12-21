@@ -17,6 +17,7 @@ class IpoListState {
   selectedStatusFilter; // 'ALL', 'ALLOTTED', 'NOT_ALLOTTED', 'PENDING'
   final String searchQuery;
   final IpoLifecycle selectedLifecycle;
+  final String? selectedPanId; // null = All PANs
 
   IpoListState({
     required this.isLoading,
@@ -27,19 +28,25 @@ class IpoListState {
     this.selectedStatusFilter = 'ALL',
     this.searchQuery = '',
     this.selectedLifecycle = IpoLifecycle.open,
+    this.selectedPanId,
   });
 
   factory IpoListState.initial() =>
       IpoListState(isLoading: false, ipos: [], selectedIssueType: 'MAINBOARD');
 
+  IpoItemModel project(IpoItemModel ipo) => ipo.forPan(selectedPanId);
+
   List<IpoItemModel> get filteredIpos => filteredIposAt(DateTime.now());
 
   List<IpoItemModel> filteredIposAt(DateTime now) {
-    final result = ipos.where((ipo) {
-      if (ipo.issueType != selectedIssueType) return false;
-      if (ipo.lifecycleAt(now) != selectedLifecycle) return false;
-      return _matchesSearchAndStatus(ipo);
-    }).toList();
+    final result = ipos
+        .map(project)
+        .where((ipo) {
+          if (ipo.issueType != selectedIssueType) return false;
+          if (ipo.lifecycleAt(now) != selectedLifecycle) return false;
+          return _matchesSearchAndStatus(ipo);
+        })
+        .toList();
     result.sort((a, b) {
       final dateA = selectedLifecycle == IpoLifecycle.upcoming
           ? a.opensAt
@@ -57,9 +64,24 @@ class IpoListState {
     return result;
   }
 
+  bool _matchesStatusFilter(IpoItemModel ipo, String statusFilter) {
+    if (statusFilter == 'ALL') return true;
+    final targetStatus = parseAllotmentStatus(statusFilter);
+    if (targetStatus == AllotmentStatusEnum.pending) {
+      // Matches dashboard summary semantics: Pending tracks applied non-allotted checks.
+      final hasNonAllottedApplied =
+          ipo.hasApplied && ipo.status != AllotmentStatusEnum.allotted;
+      final hasNonAllottedPan = selectedPanId == null &&
+          ipo.panChecks.any(
+            (c) => c.hasApplied && c.status != AllotmentStatusEnum.allotted,
+          );
+      return hasNonAllottedApplied || hasNonAllottedPan;
+    }
+    return ipo.status == targetStatus;
+  }
+
   bool _matchesSearchAndStatus(IpoItemModel ipo) {
-    if (selectedStatusFilter != 'ALL' &&
-        ipo.status != parseAllotmentStatus(selectedStatusFilter)) {
+    if (!_matchesStatusFilter(ipo, selectedStatusFilter)) {
       return false;
     }
     final q = searchQuery.trim().toLowerCase();
@@ -68,7 +90,18 @@ class IpoListState {
         ipo.registrar.toLowerCase().contains(q);
   }
 
+  bool hasMatchesFor(IpoLifecycle lifecycle, String statusFilter) {
+    final now = DateTime.now();
+    return ipos.map(project).any(
+          (ipo) =>
+              ipo.issueType == selectedIssueType &&
+              ipo.lifecycleAt(now) == lifecycle &&
+              _matchesStatusFilter(ipo, statusFilter),
+        );
+  }
+
   int lifecycleCount(IpoLifecycle lifecycle) => ipos
+      .map(project)
       .where(
         (ipo) =>
             ipo.issueType == selectedIssueType &&
@@ -79,6 +112,7 @@ class IpoListState {
 
   List<IpoItemModel> get unscheduledIpos =>
       ipos
+          .map(project)
           .where(
             (ipo) =>
                 ipo.issueType == selectedIssueType &&
@@ -91,6 +125,7 @@ class IpoListState {
   /// List of all allotted IPOs regardless of current filter, latest first
   List<IpoItemModel> get allottedIpos {
     final list = ipos
+        .map(project)
         .where((ipo) => ipo.status == AllotmentStatusEnum.allotted)
         .toList();
     list.sort((a, b) {
@@ -109,6 +144,15 @@ class IpoListState {
       return dateB.compareTo(dateA);
     });
     return list;
+  }
+
+  /// Total allotted applications across allotted IPOs (counts multiple PANs separately)
+  int get totalAllottedApplications {
+    int total = 0;
+    for (final ipo in allottedIpos) {
+      total += ipo.allottedPanCount > 0 ? ipo.allottedPanCount : 1;
+    }
+    return total;
   }
 
   /// Total profit across all allotted IPOs based on shares allotted
@@ -171,6 +215,8 @@ class IpoListState {
     String? selectedStatusFilter,
     String? searchQuery,
     IpoLifecycle? selectedLifecycle,
+    String? selectedPanId,
+    bool clearSelectedPanId = false,
   }) {
     return IpoListState(
       isLoading: isLoading ?? this.isLoading,
@@ -181,6 +227,9 @@ class IpoListState {
       selectedStatusFilter: selectedStatusFilter ?? this.selectedStatusFilter,
       searchQuery: searchQuery ?? this.searchQuery,
       selectedLifecycle: selectedLifecycle ?? this.selectedLifecycle,
+      selectedPanId: clearSelectedPanId
+          ? null
+          : selectedPanId ?? this.selectedPanId,
     );
   }
 }
@@ -257,8 +306,12 @@ class IpoListNotifier extends Notifier<IpoListState> {
         if (!_isCurrent(session)) return;
         final summaryRes = await _apiClient.dio.get(ApiConstants.dashboard);
         if (!_isCurrent(session)) return;
+        final parsedSummary = DashboardSummaryModel.fromJson(summaryRes.data);
+        final selectedStillValid = state.selectedPanId == null ||
+            parsedSummary.pans.any((p) => p.id == state.selectedPanId);
         state = state.copyWith(
-          summary: DashboardSummaryModel.fromJson(summaryRes.data),
+          summary: parsedSummary,
+          clearSelectedPanId: !selectedStillValid,
         );
         await _storage
             .write(
@@ -280,55 +333,171 @@ class IpoListNotifier extends Notifier<IpoListState> {
     }
   }
 
-  Future<void> toggleApplied(String ipoId) async {
+  Future<bool> toggleApplied(String ipoId, {String? panId}) async {
     final session = ref.read(accountSessionProvider);
-    if (session.userId == null) return;
-    final updatedIpos = state.ipos.map((ipo) {
-      if (ipo.id == ipoId) {
-        if (ipo.status == AllotmentStatusEnum.allotted) return ipo;
-        final newApplied = !ipo.hasApplied;
-        return ipo.copyWith(
-          hasApplied: newApplied,
-          status: newApplied
-              ? AllotmentStatusEnum.pending
-              : AllotmentStatusEnum.notApplied,
-        );
-      }
-      return ipo;
-    }).toList();
-
-    state = state.copyWith(ipos: updatedIpos);
+    final userId = session.userId;
+    if (userId == null) return false;
+    final targetPanId = panId ?? state.selectedPanId;
 
     try {
       final res = await _apiClient.dio.post(
         '${ApiConstants.ipoList}/$ipoId/toggle-applied',
+        data: {
+          'panId': ?targetPanId,
+        },
       );
-      if (!_isCurrent(session)) return;
-      final data = res.data;
-      if (data['hasApplied'] != null) {
-        final bool confirmedApplied = data['hasApplied'];
-        final updated = state.ipos.map((ipo) {
-          if (ipo.id == ipoId) {
-            return ipo.copyWith(
-              hasApplied: confirmedApplied,
-              status: parseAllotmentStatus(data['status']),
-            );
-          }
-          return ipo;
-        }).toList();
-        state = state.copyWith(ipos: updated);
-      }
+      if (!_isCurrent(session)) return false;
+      final payload = res.data as Map<String, dynamic>;
+      _applyServerToggleResponse(ipoId, payload);
+      await _patchCachedIpo(userId, session, ipoId, payload);
+      await _refreshSummary(userId, session);
+      return true;
+    } catch (_) {
+      if (!_isCurrent(session)) return false;
+      fetchIposAndSummary(silent: true);
+      return false;
+    }
+  }
 
-      // Update dashboard summary counts
+  Future<bool> setAppliedPans(String ipoId, List<String> selectedPanIds) async {
+    final session = ref.read(accountSessionProvider);
+    final userId = session.userId;
+    if (userId == null) return false;
+    try {
+      final res = await _apiClient.dio.put(
+        '${ApiConstants.ipoList}/$ipoId/applied-pans',
+        data: {'selectedPanIds': selectedPanIds},
+      );
+      if (!_isCurrent(session)) return false;
+      final payload = res.data as Map<String, dynamic>;
+      _applyServerToggleResponse(ipoId, payload);
+      await _patchCachedIpo(userId, session, ipoId, payload);
+      await _refreshSummary(userId, session);
+      return true;
+    } catch (_) {
+      if (!_isCurrent(session)) return false;
+      await fetchIposAndSummary(silent: true);
+      return false;
+    }
+  }
+
+  Future<void> _refreshSummary(String userId, AccountSession session) async {
+    try {
       final summaryRes = await _apiClient.dio.get(ApiConstants.dashboard);
       if (!_isCurrent(session)) return;
       state = state.copyWith(
         summary: DashboardSummaryModel.fromJson(summaryRes.data),
       );
+      await _storage
+          .write(
+            key: 'cached_dashboard_summary:$userId',
+            value: jsonEncode(summaryRes.data),
+          )
+          .catchError((_) {});
     } catch (_) {
-      if (!_isCurrent(session)) return;
-      fetchIposAndSummary(silent: true);
+      // Toggle already succeeded; keep current UI state if summary refresh fails.
     }
+  }
+
+  Future<void> _patchCachedIpo(
+    String userId,
+    AccountSession session,
+    String ipoId,
+    Map<String, dynamic> data,
+  ) async {
+    try {
+      final raw = await _storage.read(key: 'cached_ipos_list:$userId');
+      if (!_isCurrent(session) || raw == null || raw.isEmpty) return;
+      final list = (jsonDecode(raw) as List).cast<dynamic>();
+      final aggApplied = data['aggregatedHasApplied'] ?? data['hasApplied'];
+      final aggStatus = data['aggregatedStatus'] ?? data['status'];
+      bool changed = false;
+      for (final entry in list) {
+        if (entry is Map<String, dynamic> && entry['id'] == ipoId) {
+          if (aggApplied != null) entry['hasApplied'] = aggApplied;
+          if (aggStatus != null) entry['status'] = aggStatus;
+          if (data['appliedPanCount'] != null) {
+            entry['appliedPanCount'] = data['appliedPanCount'];
+          }
+          if (data['allottedPanCount'] != null) {
+            entry['allottedPanCount'] = data['allottedPanCount'];
+          }
+          if (data['panChecks'] is List) {
+            entry['panChecks'] = data['panChecks'];
+            final allottedSum = (data['panChecks'] as List)
+                .whereType<Map<String, dynamic>>()
+                .where((c) => (c['status'] as String?)?.toUpperCase() == 'ALLOTTED')
+                .fold<int?>(null, (acc, c) {
+              final qty = (c['allottedQuantity'] as num?)?.toInt();
+              if (qty == null) return acc;
+              return (acc ?? 0) + qty;
+            });
+            entry['allottedQuantity'] = allottedSum;
+          }
+          if (aggApplied == false) {
+            entry['lastCheckedAt'] = null;
+            entry['diagnosticMessage'] = null;
+          }
+          changed = true;
+          break;
+        }
+      }
+      if (changed && _isCurrent(session)) {
+        await _storage
+            .write(key: 'cached_ipos_list:$userId', value: jsonEncode(list))
+            .catchError((_) {});
+      }
+    } catch (_) {
+      // Cache patch is best-effort.
+    }
+  }
+
+  void _applyServerToggleResponse(String ipoId, Map<String, dynamic> data) {
+    final rawPanChecks = data['panChecks'] as List?;
+    final parsedPanChecks = rawPanChecks
+        ?.map((c) => PanIpoCheckModel.fromJson(c as Map<String, dynamic>))
+        .toList();
+    final aggStatusStr =
+        (data['aggregatedStatus'] ?? data['status']) as String?;
+    final aggApplied =
+        (data['aggregatedHasApplied'] ?? data['hasApplied']) as bool?;
+
+    final updated = state.ipos.map((ipo) {
+      if (ipo.id != ipoId) return ipo;
+      final nextChecks = parsedPanChecks ?? ipo.panChecks;
+      final allottedSum = nextChecks
+          .where((c) => c.status == AllotmentStatusEnum.allotted)
+          .fold<int?>(null, (acc, c) {
+        if (c.allottedQuantity == null) return acc;
+        return (acc ?? 0) + c.allottedQuantity!;
+      });
+
+      return ipo.copyWith(
+        hasApplied: aggApplied ?? ipo.hasApplied,
+        status: aggStatusStr != null
+            ? parseAllotmentStatus(aggStatusStr)
+            : ipo.status,
+        appliedPanCount:
+            (data['appliedPanCount'] as num?)?.toInt() ?? nextChecks.length,
+        allottedPanCount: (data['allottedPanCount'] as num?)?.toInt() ??
+            nextChecks
+                .where((c) => c.status == AllotmentStatusEnum.allotted)
+                .length,
+        panChecks: nextChecks,
+        allottedQuantity: allottedSum,
+        clearAllottedQuantity: allottedSum == null,
+        clearLastCheckedAt: aggApplied == false,
+        clearDiagnosticMessage: aggApplied == false,
+      );
+    }).toList();
+
+    state = state.copyWith(ipos: updated);
+  }
+
+  void setPanFilter(String? panId) {
+    state = panId == null
+        ? state.copyWith(clearSelectedPanId: true)
+        : state.copyWith(selectedPanId: panId);
   }
 
   void setIssueTypeFilter(String issueType) {
@@ -344,11 +513,23 @@ class IpoListNotifier extends Notifier<IpoListState> {
   }
 
   void setStatusFilter(String status) {
+    if (status == 'ALL') {
+      state = state.copyWith(selectedStatusFilter: status);
+      return;
+    }
+    IpoLifecycle targetLifecycle;
+    if (state.hasMatchesFor(state.selectedLifecycle, status)) {
+      targetLifecycle = state.selectedLifecycle;
+    } else if (state.hasMatchesFor(IpoLifecycle.closed, status)) {
+      targetLifecycle = IpoLifecycle.closed;
+    } else if (state.hasMatchesFor(IpoLifecycle.open, status)) {
+      targetLifecycle = IpoLifecycle.open;
+    } else {
+      targetLifecycle = IpoLifecycle.closed;
+    }
     state = state.copyWith(
       selectedStatusFilter: status,
-      selectedLifecycle: status == 'ALL'
-          ? state.selectedLifecycle
-          : IpoLifecycle.closed,
+      selectedLifecycle: targetLifecycle,
     );
   }
 

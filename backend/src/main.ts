@@ -34,7 +34,7 @@ async function bootstrap() {
   // OpenAPI Swagger Documentation
   const config = new DocumentBuilder()
     .setTitle('Personal Indian IPO Allotment Tracker')
-    .setDescription('Production-grade API for Single-PAN Indian IPO allotment tracking')
+    .setDescription('Production-grade API for Multi-PAN Indian IPO allotment tracking')
     .setVersion('1.0')
     .addBearerAuth()
     .build();
