@@ -58,11 +58,12 @@ class AuthScreenShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: palette.background,
       body: Stack(
         children: [
-          // Refined top navy brand backdrop
+          // Refined top black brand backdrop
           Positioned(
             top: 0,
             left: 0,
@@ -74,9 +75,9 @@ class AuthScreenShell extends StatelessWidget {
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [
-                    AppColors.primaryDark,
-                    AppColors.primary,
-                    Color(0xFF1A3E8C),
+                    Colors.black,
+                    Color(0xFF0A0E17),
+                    Color(0xFF111827),
                   ],
                 ),
                 borderRadius: BorderRadius.vertical(
@@ -155,13 +156,13 @@ class AuthScreenShell extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.all(22),
                         decoration: BoxDecoration(
-                          color: AppColors.surface,
+                          color: palette.surface,
                           borderRadius: BorderRadius.circular(22),
-                          border: Border.all(color: AppColors.border),
+                          border: Border.all(color: palette.border),
                           boxShadow: [
                             BoxShadow(
-                              color: AppColors.primaryDark.withValues(
-                                alpha: 0.08,
+                              color: Colors.black.withValues(
+                                alpha: context.isDarkMode ? 0.35 : 0.08,
                               ),
                               blurRadius: 28,
                               offset: const Offset(0, 12),

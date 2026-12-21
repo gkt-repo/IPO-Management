@@ -25,17 +25,19 @@ Future<void> showPanApplicationSheet({
   final allLocked = lockedIds.length == pans.length;
   bool isSaving = false;
 
+  final outerPalette = context.palette;
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: AppColors.surface,
+    backgroundColor: outerPalette.surface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
     builder: (ctx) {
       return StatefulBuilder(
         builder: (context, setSheetState) {
+          final palette = context.palette;
           return SafeArea(
             top: false,
             child: Column(
@@ -49,7 +51,7 @@ Future<void> showPanApplicationSheet({
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: AppColors.borderStrong,
+                      color: palette.borderStrong,
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -64,20 +66,20 @@ Future<void> showPanApplicationSheet({
                           children: [
                             Text(
                               'Applied PANs • ${rawIpo.name}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
+                                color: palette.textPrimary,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                             const SizedBox(height: 3),
-                            const Text(
+                            Text(
                               'Select the PAN cards used to apply for this IPO.',
                               style: TextStyle(
                                 fontSize: 12,
-                                color: AppColors.textSecondary,
+                                color: palette.textSecondary,
                               ),
                             ),
                           ],
@@ -129,44 +131,44 @@ Future<void> showPanApplicationSheet({
 
                       return Material(
                         color: isLocked
-                            ? AppColors.successLight.withValues(alpha: 0.45)
+                            ? palette.successLight.withValues(alpha: 0.65)
                             : isChecked
-                            ? AppColors.primary.withValues(alpha: 0.04)
-                            : AppColors.surfaceSubtle,
+                            ? palette.primaryFg.withValues(alpha: 0.08)
+                            : palette.surfaceSubtle,
                         clipBehavior: Clip.antiAlias,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
                           side: BorderSide(
                             color: isLocked
-                                ? AppColors.success.withValues(alpha: 0.35)
+                                ? palette.success.withValues(alpha: 0.35)
                                 : isChecked
-                                ? AppColors.primary.withValues(alpha: 0.4)
-                                : AppColors.border,
+                                ? palette.primaryFg.withValues(alpha: 0.4)
+                                : palette.border,
                           ),
                         ),
                         child: CheckboxListTile(
                           value: isChecked,
-                          activeColor: AppColors.primary,
+                          activeColor: palette.primaryButtonBg,
                           controlAffinity: ListTileControlAffinity.leading,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
                           ),
                           secondary: isLocked
-                              ? const Tooltip(
+                              ? Tooltip(
                                   message: 'Allotted PANs cannot be unmarked',
                                   child: Icon(
                                     Icons.lock_rounded,
                                     size: 16,
-                                    color: AppColors.success,
+                                    color: palette.success,
                                   ),
                                 )
                               : null,
                           title: Text(
                             pan.displayName,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontWeight: FontWeight.w700,
                               fontSize: 14,
-                              color: AppColors.textPrimary,
+                              color: palette.textPrimary,
                             ),
                           ),
                           subtitle: Text(
@@ -174,8 +176,8 @@ Future<void> showPanApplicationSheet({
                             style: TextStyle(
                               fontSize: 12,
                               color: isLocked
-                                  ? AppColors.success
-                                  : AppColors.textSecondary,
+                                  ? palette.success
+                                  : palette.textSecondary,
                               fontWeight: isLocked
                                   ? FontWeight.w600
                                   : FontWeight.w400,
@@ -200,9 +202,11 @@ Future<void> showPanApplicationSheet({
                 ),
                 Container(
                   padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                  decoration: const BoxDecoration(
-                    color: AppColors.surface,
-                    border: Border(top: BorderSide(color: AppColors.borderSubtle)),
+                  decoration: BoxDecoration(
+                    color: palette.surface,
+                    border: Border(
+                      top: BorderSide(color: palette.borderSubtle),
+                    ),
                   ),
                   child: ElevatedButton(
                     onPressed: isSaving

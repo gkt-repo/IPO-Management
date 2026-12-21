@@ -60,6 +60,8 @@ class IpoTrackerApp extends ConsumerWidget {
       title: 'Indian IPO Allotment Tracker',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      themeMode: ThemeMode.system,
       routerConfig: router,
     );
   }

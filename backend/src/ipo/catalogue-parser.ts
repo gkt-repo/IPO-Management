@@ -1,5 +1,33 @@
 import { IssueType } from '@prisma/client';
 
+export type SubscriptionCategoryKey =
+  | 'QIB'
+  | 'NII'
+  | 'BNII'
+  | 'SNII'
+  | 'RETAIL'
+  | 'EMPLOYEE'
+  | 'SHAREHOLDER'
+  | 'OTHER'
+  | 'TOTAL';
+
+export interface SubscriptionCategory {
+  key: SubscriptionCategoryKey;
+  label: string;
+  times: number;
+  sharesOffered?: number;
+  sharesBid?: number;
+}
+
+export interface SubscriptionSnapshot {
+  source: 'NSE' | 'GROWW';
+  totalTimes: number | null;
+  categories: SubscriptionCategory[];
+  updatedAt: string | null;
+  checkedAt: string;
+  final?: boolean;
+}
+
 export interface CatalogueIssue {
   name: string;
   exchangeSymbol: string;
@@ -11,12 +39,15 @@ export interface CatalogueIssue {
   priceBand?: string;
   issuePrice?: number;
   lotSize?: number;
+  issueSize?: number;
   registrar?: string;
   officialVerificationUrl?: string;
   searchId?: string;
   source: string;
   exchangeVerified?: boolean;
   detailsCheckedAt?: string;
+  issueSizeChecked?: boolean;
+  subscription?: SubscriptionSnapshot;
 }
 
 export function companyKey(name: string): string {
@@ -123,20 +154,191 @@ export function parseGroww(html: string, source: string): CatalogueIssue[] {
   );
 }
 
-export function enrichGroww(issue: CatalogueIssue, html: string): CatalogueIssue {
+function nonNegative(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= 0 ? value : undefined;
+  }
+  if (typeof value === 'string') {
+    const cleaned = value.trim().replace(/,/g, '');
+    if (!cleaned) return undefined;
+    const n = Number(cleaned);
+    return Number.isFinite(n) && n >= 0 ? n : undefined;
+  }
+  return undefined;
+}
+
+function parseIstTimestamp(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  // Already ISO with timezone
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(trimmed)) {
+    const parsed = Date.parse(trimmed);
+    return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
+  }
+  // Groww naive IST timestamp e.g. "2026-12-21T16:56:28"
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(trimmed)) {
+    const parsed = Date.parse(`${trimmed}+05:30`);
+    return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
+  }
+  // NSE label e.g. "Updated as on 21-Dec-2026 19:00:00"
+  const nse = /(\d{1,2})-([A-Za-z]{3})-(\d{4})\s+(\d{2}):(\d{2}):(\d{2})/.exec(trimmed);
+  if (nse) {
+    const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+    const monthIdx = months.indexOf(nse[2].toUpperCase());
+    if (monthIdx >= 0) {
+      const mm = String(monthIdx + 1).padStart(2, '0');
+      const dd = nse[1].padStart(2, '0');
+      const parsed = Date.parse(`${nse[3]}-${mm}-${dd}T${nse[4]}:${nse[5]}:${nse[6]}+05:30`);
+      return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
+    }
+  }
+  return null;
+}
+
+const SUBSCRIPTION_ORDER: Record<SubscriptionCategoryKey, number> = {
+  QIB: 1,
+  NII: 2,
+  BNII: 3,
+  SNII: 4,
+  RETAIL: 5,
+  EMPLOYEE: 6,
+  SHAREHOLDER: 7,
+  OTHER: 8,
+  TOTAL: 9,
+};
+
+function sortSubscriptionCategories(categories: SubscriptionCategory[]): SubscriptionCategory[] {
+  return categories.sort((a, b) => SUBSCRIPTION_ORDER[a.key] - SUBSCRIPTION_ORDER[b.key]);
+}
+
+function mapNseSubscriptionCategory(srNo: string, label: string): { key: SubscriptionCategoryKey; label: string } | null {
+  const sr = srNo.trim();
+  const text = label.trim().toLowerCase();
+  if (!text || text === 'category' || sr.toLowerCase() === 'sr.no.') return null;
+  // Skip sub-breakdowns like 1(a), 1 (a), 2.1(b), 3(a), 4(b)
+  if (sr.includes('(')) return null;
+
+  if (text === 'total') return { key: 'TOTAL', label: 'Total' };
+  if (sr === '1' || text.includes('qualified institutional')) return { key: 'QIB', label: 'QIB' };
+  if (sr === '2.1' || text.includes('more than ten lakh')) return { key: 'BNII', label: 'bNII (>₹10L)' };
+  if (sr === '2.2' || (text.includes('two lakh') && text.includes('ten lakh'))) return { key: 'SNII', label: 'sNII (₹2L–₹10L)' };
+  if (sr === '2' || text.includes('non institutional')) return { key: 'NII', label: 'NII' };
+  if (sr === '3' || text.includes('retail individual')) return { key: 'RETAIL', label: 'Retail' };
+  if (text.includes('employee')) return { key: 'EMPLOYEE', label: 'Employee' };
+  if (text.includes('shareholder')) return { key: 'SHAREHOLDER', label: 'Shareholder' };
+  if (/^\d+(?:\.\d+)?$/.test(sr)) return { key: 'OTHER', label: label.trim() };
+  return null;
+}
+
+export function parseNseCategorySubscription(payload: unknown, now = new Date()): SubscriptionSnapshot | undefined {
+  const dataList = (payload as any)?.dataList;
+  if (!Array.isArray(dataList)) return undefined;
+
+  const byKey = new Map<string, SubscriptionCategory>();
+  for (const row of dataList) {
+    if (!row || typeof row !== 'object') continue;
+    const mapped = mapNseSubscriptionCategory(String(row.srNo ?? ''), String(row.category ?? ''));
+    if (!mapped) continue;
+    const times = nonNegative(row.noOfTotalMeant);
+    if (times === undefined) continue;
+    const sharesOffered = nonNegative(row.noOfShareOffered);
+    const sharesBid = nonNegative(row.noOfSharesBid);
+    const dedupeKey = mapped.key === 'OTHER' ? `OTHER:${mapped.label}` : mapped.key;
+    byKey.set(dedupeKey, {
+      key: mapped.key,
+      label: mapped.label,
+      times,
+      ...(sharesOffered !== undefined ? { sharesOffered } : {}),
+      ...(sharesBid !== undefined ? { sharesBid } : {}),
+    });
+  }
+
+  const categories = sortSubscriptionCategories([...byKey.values()]);
+  // Ignore empty or all-zero-rate payloads (e.g. NSE SME rows return 0.00 across all categories
+  // even when noOfSharesBid is non-zero).
+  if (!categories.length || !categories.some((c) => c.times > 0)) {
+    return undefined;
+  }
+
+  const totalCat = categories.find((c) => c.key === 'TOTAL');
+  return {
+    source: 'NSE',
+    totalTimes: totalCat?.times ?? null,
+    categories,
+    updatedAt: parseIstTimestamp((payload as any)?.updateTime),
+    checkedAt: now.toISOString(),
+  };
+}
+
+function mapGrowwSubscriptionCategory(category: unknown, categoryName: unknown): { key: SubscriptionCategoryKey; label: string } | null {
+  const code = typeof category === 'string' ? category.trim().toUpperCase() : '';
+  const name = typeof categoryName === 'string' ? categoryName.trim() : '';
+  if (!code && !name) return null;
+
+  if (code === 'TOTAL' || name.toLowerCase() === 'total') return { key: 'TOTAL', label: 'Total' };
+  if (code === 'QIB' || name.toLowerCase().includes('qualified institutional')) return { key: 'QIB', label: 'QIB' };
+  if (code === 'BNII' || code === 'BHNI') return { key: 'BNII', label: 'bNII (>₹10L)' };
+  if (code === 'SNII' || code === 'SHNI') return { key: 'SNII', label: 'sNII (₹2L–₹10L)' };
+  if (code === 'NII' || code === 'HNI' || name.toLowerCase().includes('non-institutional')) return { key: 'NII', label: 'NII' };
+  if (code === 'RETAIL' || code === 'RII' || code === 'IND' || name.toLowerCase().includes('retail')) return { key: 'RETAIL', label: 'Retail' };
+  if (code === 'EMPLOYEE' || code === 'EMP' || name.toLowerCase().includes('employee')) return { key: 'EMPLOYEE', label: 'Employee' };
+  if (code === 'SHAREHOLDER' || code === 'SHA' || name.toLowerCase().includes('shareholder')) return { key: 'SHAREHOLDER', label: 'Shareholder' };
+  return { key: 'OTHER', label: name || code };
+}
+
+export function parseGrowwSubscription(data: any, now = new Date()): SubscriptionSnapshot | undefined {
+  const rates = data?.subscriptionRates;
+  if (!Array.isArray(rates)) return undefined;
+
+  const byKey = new Map<string, SubscriptionCategory>();
+  for (const row of rates) {
+    if (!row || typeof row !== 'object') continue;
+    const mapped = mapGrowwSubscriptionCategory(row.category, row.categoryName);
+    if (!mapped) continue;
+    const times = nonNegative(row.subscriptionRate);
+    if (times === undefined) continue;
+    const dedupeKey = mapped.key === 'OTHER' ? `OTHER:${mapped.label}` : mapped.key;
+    byKey.set(dedupeKey, {
+      key: mapped.key,
+      label: mapped.label,
+      times,
+    });
+  }
+
+  const categories = sortSubscriptionCategories([...byKey.values()]);
+  if (!categories.length || !categories.some((c) => c.times > 0)) {
+    return undefined;
+  }
+
+  const totalCat = categories.find((c) => c.key === 'TOTAL');
+  return {
+    source: 'GROWW',
+    totalTimes: totalCat?.times ?? null,
+    categories,
+    updatedAt: parseIstTimestamp(data?.subscriptionUpdatedAt),
+    checkedAt: now.toISOString(),
+  };
+}
+
+export function enrichGroww(issue: CatalogueIssue, html: string, now = new Date()): CatalogueIssue {
   const data = nextPageProps(html).ipoData;
   if (!data || data.symbol !== issue.exchangeSymbol) throw new Error('IPO detail identity mismatch');
+  const subscription = parseGrowwSubscription(data, now);
   // Schedule remains authoritative from the exchange when available.
   return {
     ...issue,
     name: !issue.exchangeVerified && typeof data.companyName === 'string' ? data.companyName : issue.name,
     lotSize: positive(data.lotSize) ?? issue.lotSize,
+    issueSize: positive(data.issueSize) ?? issue.issueSize,
     priceBand: issue.priceBand ?? priceBand(data.minPrice, data.maxPrice),
     issuePrice: issue.issuePrice ?? positive(data.issuePrice),
     allotmentDate: calendarDate(data.allotmentDate) ?? issue.allotmentDate,
     listingDate: issue.listingDate ?? calendarDate(data.listingDate),
     ...registrarFromUrl(data.rtaLink),
-    detailsCheckedAt: new Date().toISOString(),
+    detailsCheckedAt: now.toISOString(),
+    issueSizeChecked: true,
+    ...(subscription ? { subscription } : {}),
   };
 }
 

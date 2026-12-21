@@ -6,7 +6,7 @@ import { AllotmentStatus, IssueType, Prisma } from '@prisma/client';
 import { biddingTime, ipoLifecycle } from './ipo-lifecycle';
 import { CatalogueService } from './catalogue.service';
 import { GmpService } from './gmp.service';
-import { companyKey } from './catalogue-parser';
+import { companyKey, SubscriptionSnapshot } from './catalogue-parser';
 import { lockUser } from '../common/user-lock';
 import { ToggleAppliedDto } from './dto/toggle-applied.dto';
 
@@ -93,6 +93,15 @@ export class IpoService implements OnModuleInit {
     if (!matches || matches.length === 0) return null;
     const nums = matches.map(Number);
     return Math.max(...nums);
+  }
+
+  private extractSubscription(metadata: unknown): SubscriptionSnapshot | null {
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return null;
+    const sub = (metadata as Record<string, unknown>).subscription;
+    if (!sub || typeof sub !== 'object' || Array.isArray(sub)) return null;
+    const categories = (sub as Record<string, unknown>).categories;
+    if (!Array.isArray(categories) || categories.length === 0) return null;
+    return sub as SubscriptionSnapshot;
   }
 
   syncDynamicCataloguesIfDue(force = false): Promise<void> {
@@ -343,11 +352,13 @@ export class IpoService implements OnModuleInit {
         currentPrice: ipo.currentPrice ?? null,
         symbol: ipo.symbol ?? null,
         lotSize: ipo.lotSize,
+        issueSize: ipo.issueSize ?? null,
         gmpPrice: ipo.gmpPrice ?? null,
         gmpPercent: ipo.gmpPercent ?? null,
         gmpEstListingPrice: ipo.gmpEstListingPrice ?? null,
         gmpUpdatedAt: ipo.gmpUpdatedAt ?? null,
         gmpSource: ipo.gmpSource ?? null,
+        subscription: this.extractSubscription(ipo.metadata),
         allotmentDate: ipo.allotmentDate,
         listingDate: ipo.listingDate,
         registrar: ipo.registrar,
@@ -429,11 +440,13 @@ export class IpoService implements OnModuleInit {
         listingPrice: ipo.listingPrice ?? null,
         currentPrice: ipo.currentPrice ?? null,
         symbol: ipo.symbol ?? null,
+        issueSize: ipo.issueSize ?? null,
         gmpPrice: ipo.gmpPrice ?? null,
         gmpPercent: ipo.gmpPercent ?? null,
         gmpEstListingPrice: ipo.gmpEstListingPrice ?? null,
         gmpUpdatedAt: ipo.gmpUpdatedAt ?? null,
         gmpSource: ipo.gmpSource ?? null,
+        subscription: this.extractSubscription(ipo.metadata),
         officialVerificationUrl: ipo.officialVerificationUrl || this.peekService.getOfficialRegistrarUrl(ipo.registrar),
       },
       userPans: allPans.map((pan) => ({ id: pan.id, label: pan.label, masked: pan.panMasked })),

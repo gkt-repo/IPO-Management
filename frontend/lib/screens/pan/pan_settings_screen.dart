@@ -121,25 +121,27 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
   void _showDeleteDialog(SavedPanModel pan) {
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppColors.errorLight,
-                borderRadius: BorderRadius.circular(10),
+      builder: (ctx) {
+        final palette = ctx.palette;
+        return AlertDialog(
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: palette.errorLight,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.delete_outline_rounded,
+                  color: palette.error,
+                  size: 20,
+                ),
               ),
-              child: const Icon(
-                Icons.delete_outline_rounded,
-                color: AppColors.error,
-                size: 20,
-              ),
-            ),
-            const SizedBox(width: 10),
-            const Expanded(child: Text('Delete Saved PAN?')),
-          ],
-        ),
+              const SizedBox(width: 10),
+              const Expanded(child: Text('Delete Saved PAN?')),
+            ],
+          ),
         content: Text(
           'This will permanently delete ${pan.displayName} and its allotment history. Other saved PANs will remain unaffected.',
         ),
@@ -184,11 +186,13 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
             child: const Text('Delete Permanently'),
           ),
         ],
-      ),
+      );
+      },
     );
   }
 
   Widget _buildSavedPanCard(SavedPanModel pan, int index) {
+    final palette = context.palette;
     final title = (pan.label != null && pan.label!.trim().isNotEmpty)
         ? pan.label!.trim()
         : 'PAN Card #${index + 1}';
@@ -206,9 +210,14 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(18),
+        border: context.isDarkMode
+            ? Border.all(color: palette.borderStrong.withValues(alpha: 0.6))
+            : null,
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.2),
+            color: context.isDarkMode
+                ? Colors.black.withValues(alpha: 0.35)
+                : AppColors.primary.withValues(alpha: 0.2),
             blurRadius: 14,
             offset: const Offset(0, 6),
           ),
@@ -345,9 +354,87 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
     );
   }
 
+  Widget _buildPanFilterCard(PanState panState, String? selectedPanId) {
+    final palette = context.palette;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: palette.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.filter_alt_outlined,
+                size: 18,
+                color: palette.primaryFg,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  'Dashboard PAN Filter',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Text(
+            'Choose which PAN shows on the home screen.',
+            style: TextStyle(
+              fontSize: 12,
+              color: palette.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 11),
+          Wrap(
+            spacing: 7,
+            runSpacing: 7,
+            children: [
+              _PanFilterPill(
+                label: 'All PANs (${panState.pans.length})',
+                selected: selectedPanId == null,
+                onTap: () {
+                  ref.read(ipoListProvider.notifier).setPanFilter(null);
+                  ref.read(panProvider.notifier).selectPanFilter(null);
+                },
+              ),
+              ...panState.pans.map((pan) {
+                final selected = selectedPanId == pan.id;
+                final chipLabel =
+                    pan.label != null && pan.label!.trim().isNotEmpty
+                        ? '${pan.shortLabel} · ${pan.panMasked}'
+                        : pan.panMasked;
+                return _PanFilterPill(
+                  label: chipLabel,
+                  selected: selected,
+                  onTap: () {
+                    final nextId = selected ? null : pan.id;
+                    ref.read(ipoListProvider.notifier).setPanFilter(nextId);
+                    ref.read(panProvider.notifier).selectPanFilter(nextId);
+                  },
+                );
+              }),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final panState = ref.watch(panProvider);
+    final selectedPanId = ref.watch(ipoListProvider).selectedPanId;
     final authUser = ref.watch(authProvider).user;
 
     return PopScope(
@@ -361,7 +448,7 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
         }
       },
       child: Scaffold(
-        backgroundColor: AppColors.background,
+        backgroundColor: palette.background,
         appBar: AppBar(
           title: const Text('PANs & Account Settings'),
           leading: IconButton(
@@ -384,10 +471,12 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
               Container(
                 padding: const EdgeInsets.all(15),
                 decoration: BoxDecoration(
-                  color: AppColors.infoLight.withValues(alpha: 0.65),
+                  color: palette.infoLight.withValues(
+                    alpha: context.isDarkMode ? 0.9 : 0.65,
+                  ),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: AppColors.accent.withValues(alpha: 0.22),
+                    color: palette.accent.withValues(alpha: 0.24),
                   ),
                 ),
                 child: Row(
@@ -396,17 +485,17 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                     Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: palette.surface,
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.shield_outlined,
-                        color: AppColors.accent,
+                        color: palette.accent,
                         size: 22,
                       ),
                     ),
                     const SizedBox(width: 12),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -415,15 +504,15 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
                               fontSize: 14.5,
-                              color: AppColors.primary,
+                              color: palette.primaryFg,
                             ),
                           ),
-                          SizedBox(height: 4),
+                          const SizedBox(height: 4),
                           Text(
                             'Add multiple PAN cards (family members or HUF) to track IPO applications and allotments together. Each PAN is protected with AES-256-GCM encryption at rest and never logged.',
                             style: TextStyle(
                               fontSize: 12.5,
-                              color: AppColors.textSecondary,
+                              color: palette.textSecondary,
                               height: 1.4,
                             ),
                           ),
@@ -435,16 +524,22 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
               ),
               const SizedBox(height: 22),
 
+              // Dashboard PAN Filter (moved from home screen)
+              if (panState.hasPan) ...[
+                _buildPanFilterCard(panState, selectedPanId),
+                const SizedBox(height: 18),
+              ],
+
               // Saved PAN Cards Header
               Row(
                 children: [
                   Expanded(
                     child: Text(
                       'Saved PAN Cards (${panState.pans.length})',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 17.5,
                         fontWeight: FontWeight.w800,
-                        color: AppColors.textPrimary,
+                        color: palette.textPrimary,
                         letterSpacing: -0.3,
                         fontFeatures: tabularFigures,
                       ),
@@ -474,40 +569,40 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                 Container(
                   padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
-                    color: AppColors.surface,
+                    color: palette.surface,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.border),
+                    border: Border.all(color: palette.border),
                   ),
                   child: Column(
                     children: [
                       Container(
                         padding: const EdgeInsets.all(12),
-                        decoration: const BoxDecoration(
-                          color: AppColors.neutralLight,
+                        decoration: BoxDecoration(
+                          color: palette.neutralLight,
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.credit_card_off_outlined,
                           size: 28,
-                          color: AppColors.textSecondary,
+                          color: palette.textSecondary,
                         ),
                       ),
                       const SizedBox(height: 12),
-                      const Text(
+                      Text(
                         'No PAN cards added yet',
                         style: TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 15,
-                          color: AppColors.textPrimary,
+                          color: palette.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 4),
-                      const Text(
+                      Text(
                         'Add your first PAN card below to begin automated allotment tracking.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 12.5,
-                          color: AppColors.textSecondary,
+                          color: palette.textSecondary,
                         ),
                       ),
                     ],
@@ -534,19 +629,19 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                           panState.hasPan
                               ? 'Add Another PAN Card'
                               : 'Add Your PAN Card',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 17,
                             fontWeight: FontWeight.w800,
-                            color: AppColors.textPrimary,
+                            color: palette.textPrimary,
                             letterSpacing: -0.3,
                           ),
                         ),
                         const SizedBox(height: 4),
-                        const Text(
+                        Text(
                           'Enter a 10-character Indian PAN and an optional label.',
                           style: TextStyle(
                             fontSize: 12.5,
-                            color: AppColors.textSecondary,
+                            color: palette.textSecondary,
                           ),
                         ),
                         const SizedBox(height: 16),
@@ -593,9 +688,9 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                                 suffixIcon: text.isEmpty
                                     ? null
                                     : isValid
-                                    ? const Icon(
+                                    ? Icon(
                                         Icons.check_circle_rounded,
-                                        color: AppColors.success,
+                                        color: palette.success,
                                         size: 20,
                                       )
                                     : Padding(
@@ -607,10 +702,10 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                                           alignment: Alignment.centerRight,
                                           child: Text(
                                             '${text.length}/10',
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontSize: 12,
                                               fontWeight: FontWeight.w600,
-                                              color: AppColors.textTertiary,
+                                              color: palette.textTertiary,
                                               fontFeatures: tabularFigures,
                                             ),
                                           ),
@@ -636,8 +731,10 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                         // Tappable Consent Card
                         Material(
                           color: _consentChecked
-                              ? AppColors.infoLight.withValues(alpha: 0.45)
-                              : AppColors.surfaceSubtle,
+                              ? palette.infoLight.withValues(
+                                  alpha: context.isDarkMode ? 0.85 : 0.45,
+                                )
+                              : palette.surfaceSubtle,
                           borderRadius: BorderRadius.circular(12),
                           child: InkWell(
                             borderRadius: BorderRadius.circular(12),
@@ -650,8 +747,8 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
                                   color: _consentChecked
-                                      ? AppColors.accent.withValues(alpha: 0.4)
-                                      : AppColors.border,
+                                      ? palette.accent.withValues(alpha: 0.45)
+                                      : palette.border,
                                 ),
                               ),
                               child: Row(
@@ -659,19 +756,19 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                                 children: [
                                   Checkbox(
                                     value: _consentChecked,
-                                    activeColor: AppColors.accent,
+                                    activeColor: palette.primaryButtonBg,
                                     onChanged: (val) {
                                       setState(() {
                                         _consentChecked = val ?? false;
                                       });
                                     },
                                   ),
-                                  const Expanded(
+                                  Expanded(
                                     child: Text(
                                       'I explicitly consent to storing this PAN securely to check and display IPO allotment status from official registrars.',
                                       style: TextStyle(
                                         fontSize: 12,
-                                        color: AppColors.textPrimary,
+                                        color: palette.textPrimary,
                                         height: 1.35,
                                       ),
                                     ),
@@ -715,12 +812,12 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Account & Session',
                         style: TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 15,
-                          color: AppColors.textPrimary,
+                          color: palette.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -732,7 +829,9 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                               height: 42,
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
-                                color: AppColors.primary.withValues(alpha: 0.1),
+                                color: palette.primaryFg.withValues(
+                                  alpha: 0.14,
+                                ),
                                 shape: BoxShape.circle,
                               ),
                               child: Text(
@@ -740,8 +839,8 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                                             ? authUser.fullName!.trim()
                                             : authUser.email)[0])
                                     .toUpperCase(),
-                                style: const TextStyle(
-                                  color: AppColors.primary,
+                                style: TextStyle(
+                                  color: palette.primaryFg,
                                   fontWeight: FontWeight.w800,
                                   fontSize: 16,
                                 ),
@@ -756,18 +855,18 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                                       true)
                                     Text(
                                       authUser.fullName!.trim(),
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontWeight: FontWeight.w700,
                                         fontSize: 14,
-                                        color: AppColors.textPrimary,
+                                        color: palette.textPrimary,
                                       ),
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   Text(
                                     authUser.email,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 13,
-                                      color: AppColors.textSecondary,
+                                      color: palette.textSecondary,
                                     ),
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -782,59 +881,64 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                         width: double.infinity,
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.error,
+                            foregroundColor: palette.error,
                             side: BorderSide(
-                              color: AppColors.error.withValues(alpha: 0.45),
+                              color: palette.error.withValues(alpha: 0.45),
                             ),
                           ),
                           onPressed: () {
                             showDialog<void>(
                               context: context,
-                              builder: (ctx) => AlertDialog(
-                                title: Row(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.all(8),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.errorLight,
-                                        borderRadius: BorderRadius.circular(10),
+                              builder: (ctx) {
+                                final dialogPalette = ctx.palette;
+                                return AlertDialog(
+                                  title: Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.all(8),
+                                        decoration: BoxDecoration(
+                                          color: dialogPalette.errorLight,
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          Icons.logout_rounded,
+                                          color: dialogPalette.error,
+                                          size: 20,
+                                        ),
                                       ),
-                                      child: const Icon(
-                                        Icons.logout_rounded,
-                                        color: AppColors.error,
-                                        size: 20,
-                                      ),
+                                      const SizedBox(width: 10),
+                                      const Expanded(child: Text('Sign Out?')),
+                                    ],
+                                  ),
+                                  content: const Text(
+                                    'Are you sure you want to sign out of your account?',
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.of(ctx).pop(),
+                                      child: const Text('Cancel'),
                                     ),
-                                    const SizedBox(width: 10),
-                                    const Expanded(child: Text('Sign Out?')),
+                                    ElevatedButton(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: AppColors.error,
+                                        minimumSize: const Size(0, 42),
+                                      ),
+                                      onPressed: () async {
+                                        Navigator.of(ctx).pop();
+                                        await ref
+                                            .read(authProvider.notifier)
+                                            .logout();
+                                        if (context.mounted) {
+                                          context.go('/login');
+                                        }
+                                      },
+                                      child: const Text('Sign Out'),
+                                    ),
                                   ],
-                                ),
-                                content: const Text(
-                                  'Are you sure you want to sign out of your account?',
-                                ),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () => Navigator.of(ctx).pop(),
-                                    child: const Text('Cancel'),
-                                  ),
-                                  ElevatedButton(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: AppColors.error,
-                                      minimumSize: const Size(0, 42),
-                                    ),
-                                    onPressed: () async {
-                                      Navigator.of(ctx).pop();
-                                      await ref
-                                          .read(authProvider.notifier)
-                                          .logout();
-                                      if (context.mounted) {
-                                        context.go('/login');
-                                      }
-                                    },
-                                    child: const Text('Sign Out'),
-                                  ),
-                                ],
-                              ),
+                                );
+                              },
                             );
                           },
                           icon: const Icon(Icons.logout_rounded, size: 18),
@@ -916,6 +1020,50 @@ class _EditPanLabelDialogState extends State<_EditPanLabelDialog> {
           child: const Text('Save'),
         ),
       ],
+    );
+  }
+}
+
+class _PanFilterPill extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _PanFilterPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Material(
+      color: selected ? palette.primaryButtonBg : palette.surfaceSubtle,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6.5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: selected ? palette.primaryButtonBg : palette.border,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: selected ? Colors.white : palette.textPrimary,
+              fontFeatures: tabularFigures,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

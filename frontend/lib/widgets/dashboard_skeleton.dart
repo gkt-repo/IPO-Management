@@ -29,13 +29,14 @@ class _DashboardSkeletonListState extends State<DashboardSkeletonList>
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
         final alpha = 0.45 + (_controller.value * 0.4);
         final boneColor = Color.lerp(
-          const Color(0xFFE2E8F0),
-          const Color(0xFFF1F5F9),
+          palette.skeletonBase,
+          palette.skeletonHighlight,
           alpha,
         )!;
         return Column(
@@ -70,12 +71,13 @@ class _SkeletonCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: palette.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: palette.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -109,7 +111,7 @@ class _SkeletonCard extends StatelessWidget {
           Container(
             height: 48,
             decoration: BoxDecoration(
-              color: AppColors.surfaceSubtle,
+              color: palette.surfaceSubtle,
               borderRadius: BorderRadius.circular(10),
             ),
           ),

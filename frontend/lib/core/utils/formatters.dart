@@ -27,6 +27,43 @@ String formatSignedInr(num value, {int decimals = 0}) {
   return '$prefix${formatInr(value.abs(), decimals: decimals)}';
 }
 
+final NumberFormat _inNum0 = NumberFormat.decimalPattern('en_IN');
+final NumberFormat _inNum2 = NumberFormat('#,##,##0.00', 'en_IN');
+
+/// Formats an IPO issue size (in INR rupees) into Cr / L notation,
+/// e.g. 3067200000 -> "₹306.72 Cr", 11000000000 -> "₹1,100 Cr".
+String formatIssueSize(num rupees) {
+  if (rupees >= 10000000) {
+    final crores = rupees / 10000000;
+    final formatted = crores % 1 == 0
+        ? _inNum0.format(crores.round())
+        : _inNum2.format(crores);
+    return '₹$formatted Cr';
+  }
+  if (rupees >= 100000) {
+    final lakhs = rupees / 100000;
+    final formatted = lakhs % 1 == 0
+        ? _inNum0.format(lakhs.round())
+        : _inNum2.format(lakhs);
+    return '₹$formatted L';
+  }
+  return formatInr(rupees);
+}
+
+/// Formats a subscription multiplier (e.g. 12.4316 -> "12.43x", 124.5 -> "124.5x").
+String formatSubscriptionTimes(num times) {
+  final value = times.toDouble();
+  if (value >= 100) {
+    return '${value.toStringAsFixed(1)}x';
+  }
+  return '${value.toStringAsFixed(2)}x';
+}
+
+/// Formats a share count with Indian grouping (e.g. 749000 -> "7,49,000").
+String formatShareCount(num count) {
+  return _inNum0.format(count.round());
+}
+
 String formatRegistrar(String? raw) {
   final value = (raw ?? '').trim();
   if (value.isEmpty) return 'Registrar';
@@ -70,43 +107,45 @@ String formatRegistrar(String? raw) {
 }
 
 ({Color fg, Color bg, Color border, IconData icon}) statusVisuals(
-  AllotmentStatusEnum status,
-) {
+  AllotmentStatusEnum status, {
+  AppPalette? palette,
+}) {
+  final p = palette ?? AppPalette.light;
   return switch (status) {
     AllotmentStatusEnum.allotted => (
-      fg: AppColors.success,
-      bg: AppColors.successLight,
-      border: AppColors.success.withValues(alpha: 0.28),
+      fg: p.success,
+      bg: p.successLight,
+      border: p.success.withValues(alpha: 0.28),
       icon: Icons.check_circle_rounded,
     ),
     AllotmentStatusEnum.notAllotted => (
-      fg: AppColors.neutral,
-      bg: AppColors.neutralLight,
-      border: AppColors.neutral.withValues(alpha: 0.22),
+      fg: p.neutral,
+      bg: p.neutralLight,
+      border: p.neutral.withValues(alpha: 0.22),
       icon: Icons.cancel_rounded,
     ),
     AllotmentStatusEnum.pending => (
-      fg: AppColors.warning,
-      bg: AppColors.warningLight,
-      border: AppColors.warningBright.withValues(alpha: 0.28),
+      fg: p.warning,
+      bg: p.warningLight,
+      border: p.warningBright.withValues(alpha: 0.28),
       icon: Icons.schedule_rounded,
     ),
     AllotmentStatusEnum.lookupFailed => (
-      fg: AppColors.error,
-      bg: AppColors.errorLight,
-      border: AppColors.error.withValues(alpha: 0.26),
+      fg: p.error,
+      bg: p.errorLight,
+      border: p.error.withValues(alpha: 0.26),
       icon: Icons.error_outline_rounded,
     ),
     AllotmentStatusEnum.notSupported => (
-      fg: AppColors.info,
-      bg: AppColors.infoLight,
-      border: AppColors.info.withValues(alpha: 0.26),
+      fg: p.info,
+      bg: p.infoLight,
+      border: p.info.withValues(alpha: 0.26),
       icon: Icons.info_outline_rounded,
     ),
     AllotmentStatusEnum.notApplied => (
-      fg: AppColors.textSecondary,
-      bg: AppColors.neutralLight,
-      border: AppColors.border,
+      fg: p.textSecondary,
+      bg: p.neutralLight,
+      border: p.border,
       icon: Icons.remove_circle_outline_rounded,
     ),
   };
@@ -222,12 +261,24 @@ const List<Color> _avatarPalette = [
   Color(0xFF334155), // Slate
 ];
 
-Color companyAvatarColor(String seed) {
+const List<Color> _avatarPaletteDark = [
+  Color(0xFF60A5FA), // Blue
+  Color(0xFF2DD4BF), // Teal
+  Color(0xFF818CF8), // Indigo
+  Color(0xFF38BDF8), // Sky
+  Color(0xFF93C5FD), // Light Blue
+  Color(0xFFA78BFA), // Violet
+  Color(0xFF34D399), // Emerald
+  Color(0xFF94A3B8), // Slate
+];
+
+Color companyAvatarColor(String seed, {bool dark = false}) {
   var hash = 0;
   for (var i = 0; i < seed.length; i++) {
     hash = ((hash * 31) + seed.codeUnitAt(i)) & 0x7fffffff;
   }
-  return _avatarPalette[hash % _avatarPalette.length];
+  final palette = dark ? _avatarPaletteDark : _avatarPalette;
+  return palette[hash % palette.length];
 }
 
 String extractHost(String url) {

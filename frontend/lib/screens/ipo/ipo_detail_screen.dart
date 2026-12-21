@@ -126,6 +126,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
   }
 
   Widget _buildHeroHeader(IpoItemModel ipo) {
+    final palette = context.palette;
     final registrarName = formatRegistrar(ipo.registrar);
     final minInvestment =
         ipo.lotSize != null && ipo.effectiveIssuePrice != null
@@ -150,10 +151,10 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                     children: [
                       Text(
                         ipo.name,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 17.5,
                           fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary,
+                          color: palette.textPrimary,
                           letterSpacing: -0.3,
                           height: 1.25,
                         ),
@@ -174,8 +175,8 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                               ),
                               decoration: BoxDecoration(
                                 color: ipo.lifecycle == IpoLifecycle.open
-                                    ? AppColors.warningLight
-                                    : AppColors.infoLight,
+                                    ? palette.warningLight
+                                    : palette.infoLight,
                                 borderRadius: BorderRadius.circular(20),
                               ),
                               child: Text(
@@ -184,8 +185,8 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.w700,
                                   color: ipo.lifecycle == IpoLifecycle.open
-                                      ? AppColors.warning
-                                      : AppColors.info,
+                                      ? palette.warning
+                                      : palette.info,
                                 ),
                               ),
                             ),
@@ -200,9 +201,9 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: AppColors.surfaceSubtle,
+                color: palette.surfaceSubtle,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.borderSubtle),
+                border: Border.all(color: palette.borderSubtle),
               ),
               child: Row(
                 children: [
@@ -236,18 +237,18 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
             const SizedBox(height: 10),
             Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.account_balance_outlined,
                   size: 14,
-                  color: AppColors.textSecondary,
+                  color: palette.textSecondary,
                 ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     'Registrar: $registrarName',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
-                      color: AppColors.textSecondary,
+                      color: palette.textSecondary,
                       fontWeight: FontWeight.w500,
                     ),
                     overflow: TextOverflow.ellipsis,
@@ -262,7 +263,8 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
   }
 
   Widget _buildStatusBanner() {
-    final visuals = statusVisuals(_currentStatus);
+    final palette = context.palette;
+    final visuals = statusVisuals(_currentStatus, palette: palette);
     final String title;
     final String sub;
 
@@ -300,7 +302,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: visuals.bg.withValues(alpha: 0.72),
+        color: visuals.bg.withValues(alpha: context.isDarkMode ? 0.9 : 0.72),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: visuals.border, width: 1.2),
       ),
@@ -309,8 +311,8 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
         children: [
           Container(
             padding: const EdgeInsets.all(8),
-            decoration: const BoxDecoration(
-              color: Colors.white,
+            decoration: BoxDecoration(
+              color: palette.surface,
               shape: BoxShape.circle,
             ),
             child: Icon(visuals.icon, size: 24, color: visuals.fg),
@@ -332,9 +334,9 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                 const SizedBox(height: 4),
                 Text(
                   sub,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
-                    color: AppColors.textPrimary,
+                    color: palette.textPrimary,
                     height: 1.38,
                   ),
                 ),
@@ -342,17 +344,17 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.schedule_rounded,
                         size: 12,
-                        color: AppColors.textSecondary,
+                        color: palette.textSecondary,
                       ),
                       const SizedBox(width: 4),
                       Text(
                         'Checked ${DateFormat('dd MMM yyyy, hh:mm a').format(_lastCheckedAt!.toLocal())}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
-                          color: AppColors.textSecondary,
+                          color: palette.textSecondary,
                           fontWeight: FontWeight.w500,
                           fontFeatures: tabularFigures,
                         ),
@@ -369,6 +371,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
   }
 
   Widget _buildTimelineCard(IpoItemModel ipo) {
+    final palette = context.palette;
     final milestones = <({String label, DateTime? date})>[
       (label: 'Open', date: ipo.openDate),
       (label: 'Close', date: ipo.closeDate),
@@ -398,20 +401,20 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
+            Row(
               children: [
                 Icon(
                   Icons.timeline_rounded,
                   size: 18,
-                  color: AppColors.primary,
+                  color: palette.primaryFg,
                 ),
-                SizedBox(width: 8),
+                const SizedBox(width: 8),
                 Text(
                   'IPO Timeline',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+                    color: palette.textPrimary,
                   ),
                 ),
               ],
@@ -437,7 +440,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                                   ? Colors.transparent
                                   : (prevDone && done
                                         ? AppColors.emerald
-                                        : AppColors.border),
+                                        : palette.border),
                             ),
                           ),
                           Container(
@@ -447,13 +450,13 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                               shape: BoxShape.circle,
                               color: done
                                   ? AppColors.emerald
-                                  : AppColors.surface,
+                                  : palette.surface,
                               border: Border.all(
                                 color: done
                                     ? AppColors.emerald
                                     : (m.date != null
-                                          ? AppColors.accent
-                                          : AppColors.borderStrong),
+                                          ? palette.accent
+                                          : palette.borderStrong),
                                 width: 2,
                               ),
                             ),
@@ -472,7 +475,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                                   ? Colors.transparent
                                   : (done && nextDone
                                         ? AppColors.emerald
-                                        : AppColors.border),
+                                        : palette.border),
                             ),
                           ),
                         ],
@@ -487,8 +490,8 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                           fontSize: 11,
                           fontWeight: done ? FontWeight.w700 : FontWeight.w600,
                           color: done
-                              ? AppColors.textPrimary
-                              : AppColors.textSecondary,
+                              ? palette.textPrimary
+                              : palette.textSecondary,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -499,8 +502,8 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                         style: TextStyle(
                           fontSize: 10.5,
                           color: m.date != null
-                              ? AppColors.textSecondary
-                              : AppColors.textTertiary,
+                              ? palette.textSecondary
+                              : palette.textTertiary,
                           fontFeatures: tabularFigures,
                         ),
                       ),
@@ -515,14 +518,223 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
     );
   }
 
+  Widget _buildSubscriptionCard(IpoItemModel ipo) {
+    final sub = ipo.subscription;
+    if (sub == null || sub.categories.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final palette = context.palette;
+    final categories = sub.categories.where((c) => c.key != 'TOTAL').toList();
+    final total = sub.effectiveTotalTimes;
+    final timestamp = sub.updatedAt ?? sub.checkedAt;
+    final sourceLabel = sub.source == 'NSE' ? 'NSE (BSE+NSE)' : 'Groww';
+
+    return Card(
+      margin: const EdgeInsets.only(top: 14),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.bar_chart_rounded,
+                  size: 19,
+                  color: palette.primaryFg,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Subscription Status',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ),
+                if (sub.isFinal) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.neutralLight,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: palette.border),
+                    ),
+                    child: Text(
+                      'Final',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: palette.infoLight,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    sourceLabel,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: palette.info,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Divider(height: 1),
+            ),
+            ...categories.map((cat) {
+              final isSubCategory = cat.key == 'BNII' || cat.key == 'SNII';
+              final barFraction = cat.times.isFinite ? cat.times.clamp(0.0, 1.0) : 0.0;
+              final barColor = cat.times >= 1 ? palette.success : palette.info;
+              final hasShareCounts =
+                  cat.sharesBid != null && cat.sharesOffered != null && cat.sharesOffered! > 0;
+              return Padding(
+                padding: EdgeInsets.only(
+                  left: isSubCategory ? 14 : 0,
+                  bottom: 11,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            isSubCategory ? '↳ ${cat.label}' : cat.label,
+                            style: TextStyle(
+                              fontSize: isSubCategory ? 12.2 : 13,
+                              fontWeight: isSubCategory
+                                  ? FontWeight.w500
+                                  : FontWeight.w600,
+                              color: isSubCategory
+                                  ? palette.textSecondary
+                                  : palette.textPrimary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          formatSubscriptionTimes(cat.times),
+                          style: TextStyle(
+                            fontSize: isSubCategory ? 12.5 : 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: cat.times >= 1
+                                ? palette.success
+                                : palette.textPrimary,
+                            fontFeatures: tabularFigures,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: barFraction,
+                        minHeight: isSubCategory ? 4 : 5,
+                        backgroundColor: palette.surfaceSubtle,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          isSubCategory
+                              ? barColor.withValues(alpha: 0.7)
+                              : barColor,
+                        ),
+                      ),
+                    ),
+                    if (hasShareCounts) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        '${formatShareCount(cat.sharesBid!)} / ${formatShareCount(cat.sharesOffered!)} shares',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: palette.textTertiary,
+                          fontFeatures: tabularFigures,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            }),
+            if (total != null) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: palette.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: palette.borderSubtle),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Total Subscription',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      formatSubscriptionTimes(total),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: total >= 1 ? palette.success : palette.info,
+                        fontFeatures: tabularFigures,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (timestamp != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                '${sub.isFinal ? 'Final snapshot • ' : 'Updated '}${DateFormat('dd MMM yyyy, hh:mm a').format(inIndia(timestamp))} IST',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: palette.textSecondary,
+                  fontFeatures: tabularFigures,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildPanApplicationsCard() {
+    final palette = context.palette;
     return Card(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
           color: _appliedPanCount > 0
-              ? AppColors.primary.withValues(alpha: 0.45)
-              : AppColors.border,
+              ? palette.primaryFg.withValues(alpha: 0.45)
+              : palette.border,
           width: _appliedPanCount > 0 ? 1.3 : 1,
         ),
       ),
@@ -533,19 +745,19 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
           children: [
             Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.credit_card_outlined,
                   size: 18,
-                  color: AppColors.primary,
+                  color: palette.primaryFg,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'Track by PAN ($_appliedPanCount/${_panChecks.length})',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
+                      color: palette.textPrimary,
                       fontFeatures: tabularFigures,
                     ),
                   ),
@@ -563,9 +775,9 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
             const Divider(height: 14),
             if (_panChecks.isEmpty) ...[
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'No PAN cards added yet. Add one or more PANs to mark this IPO as applied.',
-                style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                style: TextStyle(fontSize: 13, color: palette.textSecondary),
               ),
               const SizedBox(height: 12),
               ElevatedButton.icon(
@@ -580,7 +792,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
               ..._panChecks.map((check) {
                 final isAllotted = check.status == AllotmentStatusEnum.allotted;
                 final isToggling = _togglingPanIds.contains(check.panId);
-                final visuals = statusVisuals(check.status);
+                final visuals = statusVisuals(check.status, palette: palette);
                 final statusText = isAllotted &&
                         check.allottedQuantity != null &&
                         check.allottedQuantity! > 0
@@ -596,15 +808,19 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                     ),
                     decoration: BoxDecoration(
                       color: isAllotted
-                          ? AppColors.successLight.withValues(alpha: 0.4)
+                          ? palette.successLight.withValues(
+                              alpha: context.isDarkMode ? 0.75 : 0.4,
+                            )
                           : check.hasApplied
-                          ? AppColors.primary.withValues(alpha: 0.03)
-                          : AppColors.surfaceSubtle,
+                          ? palette.primaryFg.withValues(
+                              alpha: context.isDarkMode ? 0.08 : 0.03,
+                            )
+                          : palette.surfaceSubtle,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: isAllotted
-                            ? AppColors.success.withValues(alpha: 0.35)
-                            : AppColors.border,
+                            ? palette.success.withValues(alpha: 0.35)
+                            : palette.border,
                       ),
                     ),
                     child: Row(
@@ -618,10 +834,10 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                                   Flexible(
                                     child: Text(
                                       check.displayName,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontWeight: FontWeight.w700,
                                         fontSize: 13.5,
-                                        color: AppColors.textPrimary,
+                                        color: palette.textPrimary,
                                         fontFeatures: tabularFigures,
                                       ),
                                       overflow: TextOverflow.ellipsis,
@@ -629,13 +845,13 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                                   ),
                                   if (isAllotted) ...[
                                     const SizedBox(width: 6),
-                                    const Tooltip(
+                                    Tooltip(
                                       message:
                                           'Confirmed allotment cannot be unmarked',
                                       child: Icon(
                                         Icons.lock_rounded,
                                         size: 13,
-                                        color: AppColors.success,
+                                        color: palette.success,
                                       ),
                                     ),
                                   ],
@@ -671,9 +887,9 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                                       DateFormat(
                                         'dd MMM, hh:mm a',
                                       ).format(check.lastCheckedAt!.toLocal()),
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 11,
-                                        color: AppColors.textSecondary,
+                                        color: palette.textSecondary,
                                         fontFeatures: tabularFigures,
                                       ),
                                     ),
@@ -691,8 +907,8 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                                     fontSize: 11,
                                     color: check.status ==
                                             AllotmentStatusEnum.lookupFailed
-                                        ? AppColors.error
-                                        : AppColors.textSecondary,
+                                        ? palette.error
+                                        : palette.textSecondary,
                                   ),
                                 ),
                               ],
@@ -701,21 +917,21 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                         ),
                         const SizedBox(width: 8),
                         if (isToggling)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 14),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
                             child: SizedBox(
                               width: 20,
                               height: 20,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: AppColors.primary,
+                                color: palette.primaryFg,
                               ),
                             ),
                           )
                         else
                           Switch(
                             value: check.hasApplied,
-                            activeThumbColor: AppColors.primary,
+                            activeThumbColor: palette.primaryFg,
                             onChanged: isAllotted
                                 ? null
                                 : (_) async {
@@ -758,6 +974,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
   }
 
   Widget _buildDetailRow(String label, String value, {Color? valueColor}) {
+    final palette = context.palette;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7.5),
       child: Row(
@@ -765,9 +982,9 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
         children: [
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
-              color: AppColors.textSecondary,
+              color: palette.textSecondary,
             ),
           ),
           const SizedBox(width: 12),
@@ -778,7 +995,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
-                color: valueColor ?? AppColors.textPrimary,
+                color: valueColor ?? palette.textPrimary,
                 fontFeatures: tabularFigures,
               ),
             ),
@@ -795,6 +1012,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
         _allottedQuantity! <= 0) {
       return const SizedBox.shrink();
     }
+    final palette = context.palette;
     final shares = _allottedQuantity!;
     final issuePrice = _ipo!.effectiveIssuePrice;
     final listingPrice = _ipo!.effectiveListingPrice;
@@ -812,7 +1030,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
         : null;
 
     final isProfit = (profit ?? 0) >= 0;
-    final profitColor = isProfit ? AppColors.success : AppColors.error;
+    final profitColor = isProfit ? palette.success : palette.error;
     final allottedPans = _panChecks
         .where((c) => c.status == AllotmentStatusEnum.allotted)
         .toList();
@@ -838,13 +1056,13 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                   size: 20,
                 ),
                 const SizedBox(width: 8),
-                const Expanded(
+                Expanded(
                   child: Text(
                     'Allotment Profit Calculation',
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 15,
-                      color: AppColors.textPrimary,
+                      color: palette.textPrimary,
                     ),
                   ),
                 ),
@@ -888,12 +1106,12 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       'LISTING DAY PROFIT',
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.textSecondary,
+                        color: palette.textSecondary,
                         letterSpacing: 0.6,
                       ),
                     ),
@@ -911,9 +1129,9 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                     const SizedBox(height: 2),
                     Text(
                       '$shares shares × ${formatInr(gainPerShare?.abs() ?? 0)} ${isProfit ? 'gain' : 'loss'} per share',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.textSecondary,
+                        color: palette.textSecondary,
                         fontFeatures: tabularFigures,
                       ),
                     ),
@@ -939,7 +1157,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
               listingPrice != null
                   ? formatInr(listingPrice)
                   : 'Awaiting Listing',
-              valueColor: listingPrice == null ? AppColors.warning : null,
+              valueColor: listingPrice == null ? palette.warning : null,
             ),
             if (invested != null)
               _buildDetailRow('Total Invested Amount', formatInr(invested)),
@@ -961,7 +1179,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                   'Current P&L vs Issue',
                   '${formatSignedInr(cmpProfit)}${cmpPct != null ? ' (${cmpProfit >= 0 ? '+' : ''}${cmpPct.toStringAsFixed(1)}%)' : ''}',
                   valueColor:
-                      cmpProfit >= 0 ? AppColors.success : AppColors.error,
+                      cmpProfit >= 0 ? palette.success : palette.error,
                 ),
             ],
           ],
@@ -972,6 +1190,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     ref.listen(refreshJobProvider, (previous, next) {
       if (previous?.isRefreshing == true && !next.isRefreshing && mounted) {
         _loadDetails(silent: true);
@@ -996,7 +1215,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
         }
       },
       child: Scaffold(
-        backgroundColor: AppColors.background,
+        backgroundColor: palette.background,
         appBar: AppBar(
           title: Text(
             _ipo?.name ?? 'IPO Details',
@@ -1024,24 +1243,24 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                     children: [
                       Container(
                         padding: const EdgeInsets.all(14),
-                        decoration: const BoxDecoration(
-                          color: AppColors.errorLight,
+                        decoration: BoxDecoration(
+                          color: palette.errorLight,
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.cloud_off_rounded,
                           size: 30,
-                          color: AppColors.error,
+                          color: palette.error,
                         ),
                       ),
                       const SizedBox(height: 14),
                       Text(
                         _errorMessage!,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
+                          color: palette.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -1055,7 +1274,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                 ),
               )
             : RefreshIndicator(
-                color: AppColors.primary,
+                color: palette.primaryFg,
                 onRefresh: () => _loadDetails(silent: true),
                 child: SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
@@ -1074,6 +1293,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                       if (_ipo != null) ...[
                         const SizedBox(height: 14),
                         _buildTimelineCard(_ipo!),
+                        _buildSubscriptionCard(_ipo!),
                       ],
                       const SizedBox(height: 14),
 
@@ -1092,34 +1312,34 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                                   Container(
                                     padding: const EdgeInsets.all(7),
                                     decoration: BoxDecoration(
-                                      color: AppColors.infoLight,
+                                      color: palette.infoLight,
                                       borderRadius: BorderRadius.circular(10),
                                     ),
-                                    child: const Icon(
+                                    child: Icon(
                                       Icons.verified_user_outlined,
-                                      color: AppColors.accent,
+                                      color: palette.accent,
                                       size: 20,
                                     ),
                                   ),
                                   const SizedBox(width: 10),
-                                  const Expanded(
+                                  Expanded(
                                     child: Text(
                                       'Official Registrar Verification',
                                       style: TextStyle(
                                         fontWeight: FontWeight.w700,
                                         fontSize: 15,
-                                        color: AppColors.textPrimary,
+                                        color: palette.textPrimary,
                                       ),
                                     ),
                                   ),
                                 ],
                               ),
                               const SizedBox(height: 8),
-                              const Text(
+                              Text(
                                 'PEEK is an automated aggregator, not the final authority. Open the official registrar allotment portal to verify independently with your PANs.',
                                 style: TextStyle(
                                   fontSize: 12.5,
-                                  color: AppColors.textSecondary,
+                                  color: palette.textSecondary,
                                   height: 1.4,
                                 ),
                               ),
@@ -1154,12 +1374,12 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
+                              Text(
                                 'Issue Details',
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
-                                  color: AppColors.textPrimary,
+                                  color: palette.textPrimary,
                                 ),
                               ),
                               const Padding(
@@ -1170,6 +1390,11 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                                 'Issue Type',
                                 _ipo?.issueType ?? 'MAINBOARD',
                               ),
+                              if (_ipo?.issueSize != null)
+                                _buildDetailRow(
+                                  'Issue Size',
+                                  formatIssueSize(_ipo!.issueSize!),
+                                ),
                               if (_ipo?.priceBand != null)
                                 _buildDetailRow('Price Band', _ipo!.priceBand!),
                               if (_ipo?.effectiveIssuePrice != null)
@@ -1228,31 +1453,31 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                             children: [
                               Row(
                                 children: [
-                                  const Expanded(
+                                  Expanded(
                                     child: Text(
                                       'Allotment Check History',
                                       style: TextStyle(
                                         fontSize: 15,
                                         fontWeight: FontWeight.w700,
-                                        color: AppColors.textPrimary,
+                                        color: palette.textPrimary,
                                       ),
                                     ),
                                   ),
                                   IconButton(
                                     tooltip: 'Refresh allotment checks',
                                     icon: isRefreshing
-                                        ? const SizedBox(
+                                        ? SizedBox(
                                             width: 16,
                                             height: 16,
                                             child: CircularProgressIndicator(
                                               strokeWidth: 2,
-                                              color: AppColors.primary,
+                                              color: palette.primaryFg,
                                             ),
                                           )
-                                        : const Icon(
+                                        : Icon(
                                             Icons.refresh_rounded,
                                             size: 20,
-                                            color: AppColors.primary,
+                                            color: palette.primaryFg,
                                           ),
                                     onPressed: () {
                                       if (isRefreshing) {
@@ -1268,13 +1493,15 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                               ),
                               const Divider(height: 12),
                               if (_history.isEmpty)
-                                const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 14),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 14,
+                                  ),
                                   child: Text(
                                     'No previous check logs for this IPO.',
                                     style: TextStyle(
                                       fontSize: 13,
-                                      color: AppColors.textSecondary,
+                                      color: palette.textSecondary,
                                     ),
                                   ),
                                 )
@@ -1287,7 +1514,10 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                                       const Divider(height: 16),
                                   itemBuilder: (context, idx) {
                                     final item = _history[idx];
-                                    final visuals = statusVisuals(item.status);
+                                    final visuals = statusVisuals(
+                                      item.status,
+                                      palette: palette,
+                                    );
                                     final diag = item.diagnosticMessage != null
                                         ? ' • ${item.diagnosticMessage}'
                                         : '';
@@ -1320,12 +1550,12 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                                                   Expanded(
                                                     child: Text(
                                                       '${allotmentStatusLabel(item.status)}${panTag != null ? ' • $panTag' : ''}',
-                                                      style: const TextStyle(
+                                                      style: TextStyle(
                                                         fontWeight:
                                                             FontWeight.w700,
                                                         fontSize: 13,
-                                                        color: AppColors
-                                                            .textPrimary,
+                                                        color:
+                                                            palette.textPrimary,
                                                       ),
                                                     ),
                                                   ),
@@ -1336,9 +1566,9 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                                                     ).format(
                                                       item.timestamp.toLocal(),
                                                     ),
-                                                    style: const TextStyle(
+                                                    style: TextStyle(
                                                       fontSize: 11,
-                                                      color: AppColors
+                                                      color: palette
                                                           .textSecondary,
                                                       fontFeatures:
                                                           tabularFigures,
@@ -1349,10 +1579,9 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                                               const SizedBox(height: 3),
                                               Text(
                                                 'Source: ${item.source}$diag',
-                                                style: const TextStyle(
+                                                style: TextStyle(
                                                   fontSize: 12,
-                                                  color:
-                                                      AppColors.textSecondary,
+                                                  color: palette.textSecondary,
                                                 ),
                                               ),
                                             ],
@@ -1389,6 +1618,7 @@ class _HeaderStat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Column(
       crossAxisAlignment:
           alignEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start,
@@ -1397,10 +1627,10 @@ class _HeaderStat extends StatelessWidget {
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 10.5,
             fontWeight: FontWeight.w500,
-            color: AppColors.textSecondary,
+            color: palette.textSecondary,
           ),
         ),
         const SizedBox(height: 2),
@@ -1408,10 +1638,10 @@ class _HeaderStat extends StatelessWidget {
           value,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
+            color: palette.textPrimary,
             fontFeatures: tabularFigures,
           ),
         ),

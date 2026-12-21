@@ -298,7 +298,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Dashboard filters between All PANs and individual PAN chips', (tester) async {
+  testWidgets('PAN filter lives in PanSettingsScreen and updates Dashboard view', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -309,31 +309,66 @@ void main() {
       SavedPanModel(id: 'pan-2', label: 'Mom', panMasked: 'XYZPA****Q', consentGiven: true),
     ];
 
+    final container = ProviderContainer(
+      overrides: [
+        authProvider.overrideWith(_FakeAuth.new),
+        panProvider.overrideWith(() => _MultiPanNotifier(pans)),
+        ipoListProvider.overrideWith(_MultiPanIpoNotifier.new),
+        refreshJobProvider.overrideWith(_NoopRefresh.new),
+      ],
+    );
+    addTearDown(container.dispose);
+
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          panProvider.overrideWith(() => _MultiPanNotifier(pans)),
-          ipoListProvider.overrideWith(_MultiPanIpoNotifier.new),
-          refreshJobProvider.overrideWith(_NoopRefresh.new),
-        ],
+      UncontrolledProviderScope(
+        container: container,
         child: const MaterialApp(home: DashboardScreen()),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('All PANs (2)'), findsOneWidget);
-    expect(find.text('Self · ABCDE****F'), findsOneWidget);
-    expect(find.text('Mom · XYZPA****Q'), findsOneWidget);
+    // All PANs and Manage PANs are moved off the home screen.
+    expect(find.text('All PANs (2)'), findsNothing);
+    expect(find.text('Manage PANs'), findsNothing);
     expect(find.text('Self: 20 sh'), findsOneWidget);
     expect(find.text('Mom: Not Allotted'), findsOneWidget);
     expect(find.text('Applied (2/2 PANs)'), findsOneWidget);
 
+    // Filter lives inside PanSettingsScreen.
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: PanSettingsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Dashboard PAN Filter'), findsOneWidget);
+    expect(find.text('All PANs (2)'), findsOneWidget);
+    expect(find.text('Self · ABCDE****F'), findsOneWidget);
+    expect(find.text('Mom · XYZPA****Q'), findsOneWidget);
+
     await tester.tap(find.text('Mom · XYZPA****Q'));
+    await tester.pumpAndSettle();
+
+    // Returning to Dashboard reflects the selected PAN filter.
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: DashboardScreen()),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('NOT ALLOTTED'), findsOneWidget);
     expect(find.text('Applied ✓'), findsOneWidget);
     expect(find.text('Self: 20 sh'), findsNothing);
+    expect(find.text('Mom'), findsOneWidget);
+
+    // Clearing the compact PAN indicator restores All PANs.
+    await tester.tap(find.text('Mom'));
+    await tester.pumpAndSettle();
+    expect(find.text('Self: 20 sh'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

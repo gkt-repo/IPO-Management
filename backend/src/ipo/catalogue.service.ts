@@ -1,9 +1,39 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { CatalogueIssue, companyKey, enrichGroww, mergeIssues, parseGroww, parseNse } from './catalogue-parser';
+import {
+  CatalogueIssue,
+  companyKey,
+  enrichGroww,
+  mergeIssues,
+  parseGroww,
+  parseNse,
+  parseNseCategorySubscription,
+  SubscriptionSnapshot,
+} from './catalogue-parser';
+import { biddingTime, ipoLifecycle } from './ipo-lifecycle';
 
 const INTERVAL_MS = 15 * 60_000;
 const DAY_MS = 86_400_000;
+const RECENTLY_CLOSED_MS = 14 * DAY_MS;
+// Exchanges keep reconciling consolidated ASBA/UPI bids for ~2h after bidding closes
+// (observed NSE updateTime = 19:00 IST vs 17:00 IST close), so wait 6h before freezing.
+const FINALIZE_AFTER_CLOSE_MS = 6 * 3_600_000;
+const MAX_DETAIL_REQUESTS = 24;
+const MAX_SUBSCRIPTION_REQUESTS = 16;
+
+// Only replace a richer NSE snapshot (bNII/sNII + share counts) with a Groww fallback
+// when NSE has no timestamp or Groww is meaningfully newer (2+ hours), so a brief NSE
+// timeout never flickers away granular exchange data.
+const FALLBACK_STALE_MS = 2 * 3_600_000;
+
+function canUseFallback(prev: SubscriptionSnapshot | undefined, candidate: SubscriptionSnapshot): boolean {
+  if (!prev || prev.source !== 'NSE' || candidate.source === 'NSE') return true;
+  if (!prev.updatedAt) return true;
+  if (!candidate.updatedAt) return false;
+  const prevMs = Date.parse(prev.updatedAt);
+  const candMs = Date.parse(candidate.updatedAt);
+  return Number.isFinite(candMs) && Number.isFinite(prevMs) && candMs - prevMs >= FALLBACK_STALE_MS;
+}
 
 @Injectable()
 export class CatalogueService implements OnModuleDestroy {
@@ -75,21 +105,20 @@ export class CatalogueService implements OnModuleDestroy {
     const candidates = mergeIssues(issues).filter((issue) =>
       issue.closeDate.getTime() >= Date.now() - 120 * DAY_MS || byName.has(companyKey(issue.name)) || bySymbol.has(issue.exchangeSymbol),
     );
+    const now = new Date();
+    const nowMs = now.getTime();
     // Refresh a bounded number of detail pages. Existing wrong schedules and
     // current issues go first; successful details are reused for one day.
     candidates.sort((a, b) => Number(byName.has(companyKey(b.name))) - Number(byName.has(companyKey(a.name))) || b.closeDate.getTime() - a.closeDate.getTime());
-    let detailRequests = 0, updated = 0;
+    let detailRequests = 0, subscriptionRequests = 0, updated = 0;
     for (let issue of candidates) {
       let old = byName.get(companyKey(issue.name)) ?? bySymbol.get(issue.exchangeSymbol);
       const metadata = (old?.metadata && typeof old.metadata === 'object' && !Array.isArray(old.metadata) ? old.metadata : {}) as any;
-      if (issue.searchId && /^[a-z0-9-]+$/.test(issue.searchId) && detailRequests < 24 &&
-          (!metadata.catalogue?.detailsCheckedAt || Date.now() - Date.parse(metadata.catalogue.detailsCheckedAt) > DAY_MS)) {
-        detailRequests++;
-        try { issue = enrichGroww(issue, await this.text(`https://groww.in/ipo/${issue.searchId}`)); }
-        catch (error) { errors.push(`Details ${issue.exchangeSymbol}: ${error.message}`); }
-      }
-      old ??= byName.get(companyKey(issue.name));
       const previousCatalogue = metadata.catalogue;
+      const prevSub = (metadata.subscription && typeof metadata.subscription === 'object'
+        ? metadata.subscription
+        : undefined) as SubscriptionSnapshot | undefined;
+
       const preserveExchangeSchedule = !issue.exchangeVerified && old?.openDate && old?.closeDate &&
         (previousCatalogue?.exchangeVerified === true ||
           /^https:\/\/www\.nseindia\.com\//.test(previousCatalogue?.source ?? ''));
@@ -98,18 +127,83 @@ export class CatalogueService implements OnModuleDestroy {
           listingDate: old.listingDate ?? issue.listingDate,
           allotmentDate: old.allotmentDate ?? issue.allotmentDate };
       }
+
+      const lifecycle = ipoLifecycle(issue, now);
       const changedSchedule = old && (old.openDate?.getTime() !== issue.openDate.getTime() || old.closeDate?.getTime() !== issue.closeDate.getTime());
+      const closesAtMs = biddingTime(issue.closeDate, issue.issueType === 'SME' ? 16 : 17)?.getTime();
+      const canFinalize = lifecycle === 'CLOSED' && closesAtMs !== undefined && nowMs >= closesAtMs + FINALIZE_AFTER_CLOSE_MS;
+      const isRecentlyClosed = lifecycle === 'CLOSED' && issue.closeDate.getTime() >= nowMs - RECENTLY_CLOSED_MS;
+      const subAttemptRaw = metadata.catalogue?.subCheckedAt ?? prevSub?.checkedAt;
+      const lastSubAttemptMs = subAttemptRaw ? Date.parse(subAttemptRaw) : NaN;
+      const elapsedSinceSubAttempt = Number.isFinite(lastSubAttemptMs) ? nowMs - lastSubAttemptMs : Infinity;
+      const needsSubscription =
+        (lifecycle === 'OPEN' && (elapsedSinceSubAttempt >= INTERVAL_MS || prevSub?.final === true)) ||
+        (isRecentlyClosed && !canFinalize && (elapsedSinceSubAttempt >= INTERVAL_MS || prevSub?.final === true)) ||
+        (isRecentlyClosed && canFinalize && (
+          (prevSub && !prevSub.final && elapsedSinceSubAttempt >= INTERVAL_MS) ||
+          (!prevSub && elapsedSinceSubAttempt >= DAY_MS)
+        ));
+
+      const searchId = issue.searchId ?? metadata.catalogue?.searchId ?? undefined;
+      const hasValidSearchId = !!searchId && /^[a-z0-9-]+$/.test(searchId);
+      const needsGrowwMetadata =
+        !metadata.catalogue?.detailsCheckedAt ||
+        nowMs - Date.parse(metadata.catalogue.detailsCheckedAt) > DAY_MS ||
+        (old?.issueSize == null && !metadata.catalogue?.issueSizeChecked);
+
+      let nseSub: SubscriptionSnapshot | undefined;
+      let attemptedSubFetch = false;
+      if (needsSubscription && issue.issueType === 'MAINBOARD' && (issue.exchangeVerified || preserveExchangeSchedule) &&
+          /^[A-Z0-9&-]{1,25}$/i.test(issue.exchangeSymbol) && subscriptionRequests < MAX_SUBSCRIPTION_REQUESTS) {
+        subscriptionRequests++;
+        attemptedSubFetch = true;
+        try {
+          const body = await this.text(`https://www.nseindia.com/api/ipo-active-category?symbol=${encodeURIComponent(issue.exchangeSymbol)}`);
+          nseSub = parseNseCategorySubscription(JSON.parse(body), now);
+        } catch (error) {
+          errors.push(`Subscription ${issue.exchangeSymbol}: ${error.message}`);
+        }
+      }
+
+      const needsGrowwForSub = needsSubscription && !nseSub;
+      if (hasValidSearchId && detailRequests < MAX_DETAIL_REQUESTS && (needsGrowwMetadata || needsGrowwForSub)) {
+        detailRequests++;
+        if (needsGrowwForSub) attemptedSubFetch = true;
+        try {
+          const issueWithSearch = issue.searchId ? issue : { ...issue, searchId };
+          issue = enrichGroww(issueWithSearch, await this.text(`https://groww.in/ipo/${searchId}`), now);
+        } catch (error) { errors.push(`Details ${issue.exchangeSymbol}: ${error.message}`); }
+      }
+
+      old ??= byName.get(companyKey(issue.name));
+      const fallbackMeta = (!prevSub && old?.metadata && typeof old.metadata === 'object' && !Array.isArray(old.metadata))
+        ? (old.metadata as any)
+        : undefined;
+      const effectivePrevSub = prevSub ?? (fallbackMeta?.subscription && typeof fallbackMeta.subscription === 'object'
+        ? fallbackMeta.subscription as SubscriptionSnapshot
+        : undefined);
+      let nextSub: SubscriptionSnapshot | undefined = (changedSchedule && lifecycle === 'UPCOMING') ? undefined : effectivePrevSub;
+      if (nseSub) {
+        nextSub = { ...nseSub, final: canFinalize };
+      } else if (issue.subscription && canUseFallback(nextSub, issue.subscription)) {
+        nextSub = { ...issue.subscription, final: canFinalize };
+      } else if (attemptedSubFetch && canFinalize && nextSub && !nextSub.final && closesAtMs !== undefined && nowMs >= closesAtMs + DAY_MS) {
+        // Only auto-finalize a stale closed snapshot after we actually attempted a post-close fetch.
+        nextSub = { ...nextSub, final: true };
+      }
+
       const data = {
         issueType: issue.issueType, openDate: issue.openDate, closeDate: issue.closeDate,
         listingDate: issue.listingDate ?? (changedSchedule ? null : undefined),
         allotmentDate: issue.allotmentDate ?? (changedSchedule ? null : undefined),
         priceBand: issue.priceBand ?? (issue.issuePrice ? `₹${issue.issuePrice}` : undefined),
         issuePrice: issue.issuePrice, lotSize: issue.lotSize ?? (changedSchedule ? null : undefined),
+        issueSize: issue.issueSize ?? (changedSchedule ? null : undefined),
         registrar: issue.registrar ?? old?.registrar ?? 'UNKNOWN',
         officialVerificationUrl: issue.officialVerificationUrl ?? old?.officialVerificationUrl ?? '',
         symbol: issue.exchangeVerified ? `${issue.exchangeSymbol}.NS` : undefined,
         // A confirmed future listing cannot have a traded listing price yet.
-        ...(issue.listingDate && issue.listingDate > new Date() ? { listingPrice: null, currentPrice: null } : {}),
+        ...(issue.listingDate && issue.listingDate > now ? { listingPrice: null, currentPrice: null } : {}),
         metadata: {
           ...metadata,
           catalogue: {
@@ -118,10 +212,13 @@ export class CatalogueService implements OnModuleDestroy {
             exchangeVerified: !!(issue.exchangeVerified || preserveExchangeSchedule),
             supplementalSource: preserveExchangeSchedule ? issue.source : null,
             exchangeSymbol: issue.exchangeSymbol,
-            verifiedAt: preserveExchangeSchedule ? previousCatalogue.verifiedAt ?? null : new Date().toISOString(),
+            verifiedAt: preserveExchangeSchedule ? previousCatalogue.verifiedAt ?? null : now.toISOString(),
             detailsCheckedAt: issue.detailsCheckedAt ?? metadata.catalogue?.detailsCheckedAt ?? null,
+            issueSizeChecked: issue.issueSizeChecked ?? metadata.catalogue?.issueSizeChecked ?? false,
             searchId: issue.searchId ?? metadata.catalogue?.searchId ?? null,
+            subCheckedAt: attemptedSubFetch ? now.toISOString() : (metadata.catalogue?.subCheckedAt ?? null),
           },
+          ...(nextSub ? { subscription: nextSub } : (changedSchedule && lifecycle === 'UPCOMING' ? { subscription: null } : {})),
         },
       };
       try {

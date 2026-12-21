@@ -6,6 +6,7 @@ import 'package:ipo_tracker/core/models/ipo_model.dart';
 import 'package:ipo_tracker/core/models/pan_model.dart';
 import 'package:ipo_tracker/core/theme/app_theme.dart';
 import 'package:ipo_tracker/core/utils/formatters.dart';
+import 'package:ipo_tracker/main.dart';
 import 'package:ipo_tracker/providers/auth_provider.dart';
 import 'package:ipo_tracker/providers/ipo_provider.dart';
 import 'package:ipo_tracker/providers/pan_provider.dart';
@@ -98,6 +99,26 @@ void main() {
     expect(companyMonogram('NTPC Green Energy India Ltd'), 'NG');
     expect(companyMonogram('Ola'), 'OL');
     expect(extractHost('https://ipostatus.kfintech.com/some/path'), 'ipostatus.kfintech.com');
+    expect(formatIssueSize(3067200000), '₹306.72 Cr');
+    expect(formatIssueSize(11000000000), '₹1,100 Cr');
+    expect(formatIssueSize(34095000000), '₹3,409.50 Cr');
+    expect(formatIssueSize(187400000), '₹18.74 Cr');
+    expect(formatIssueSize(5000000), '₹50 L');
+    expect(formatIssueSize(4250000), '₹42.50 L');
+    expect(formatIssueSize(75000), '₹75,000');
+
+    final parsed = IpoItemModel.fromJson({
+      'id': 'ipo-1',
+      'name': 'Sized IPO',
+      'slug': 'sized-ipo',
+      'issueType': 'MAINBOARD',
+      'issueSize': 3067200000,
+      'registrar': 'KFINTECH',
+      'officialVerificationUrl': '',
+      'status': 'NOT_APPLIED',
+    });
+    expect(parsed.issueSize, 3067200000.0);
+    expect(parsed.copyWith(lotSize: 18).issueSize, 3067200000.0);
   });
 
   test('UpperCaseTextFormatter converts lowercase PAN text to uppercase', () {
@@ -289,6 +310,66 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('IpoCard renders subscription badge and model parses category breakdown', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final ipo = IpoItemModel.fromJson({
+      'id': 'sub-test',
+      'name': 'APPL Containers Limited',
+      'slug': 'appl-containers-limited',
+      'issueType': 'MAINBOARD',
+      'openDate': DateTime.now().subtract(const Duration(days: 1)).toIso8601String(),
+      'closeDate': DateTime.now().add(const Duration(days: 1)).toIso8601String(),
+      'priceBand': '₹774 - ₹819',
+      'lotSize': 18,
+      'gmpPrice': 35,
+      'gmpPercent': 29.2,
+      'registrar': 'KFINTECH',
+      'officialVerificationUrl': 'https://ipostatus.kfintech.com/',
+      'status': 'NOT_APPLIED',
+      'subscription': {
+        'source': 'NSE',
+        'totalTimes': 8.5493,
+        'updatedAt': '2026-12-21T13:30:00.000Z',
+        'checkedAt': '2026-12-21T13:35:00.000Z',
+        'final': false,
+        'categories': [
+          {'key': 'QIB', 'label': 'QIB', 'times': 12.4316, 'sharesOffered': 749000, 'sharesBid': 9311274},
+          {'key': 'BNII', 'label': 'bNII (>₹10L)', 'times': 12.1681},
+          {'key': 'RETAIL', 'label': 'Retail', 'times': 4.9135},
+          {'key': 'TOTAL', 'label': 'Total', 'times': 8.5493},
+        ],
+      },
+    });
+
+    expect(ipo.subscription?.source, 'NSE');
+    expect(ipo.subscription?.categories.length, 4);
+    expect(ipo.subscription?.effectiveTotalTimes, closeTo(8.5493, 0.0001));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: IpoCard(
+            ipo: ipo,
+            isMultiPanAllMode: false,
+            totalPanCount: 1,
+            onTap: () {},
+            onApplyTap: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sub 8.55x'), findsOneWidget);
+    expect(find.text('GMP ₹35 (+29.2%)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('PanSettingsScreen uppercases PAN input and shows live validity check', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -317,6 +398,123 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('FGHIJ5678K'), findsOneWidget);
     expect(find.byIcon(Icons.check_circle_rounded), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Top bar is black in both light and dark modes', (tester) async {
+    expect(AppTheme.light.appBarTheme.backgroundColor, Colors.black);
+    expect(AppTheme.dark.appBarTheme.backgroundColor, Colors.black);
+    expect(AppTheme.light.appBarTheme.foregroundColor, Colors.white);
+    expect(AppTheme.dark.appBarTheme.foregroundColor, Colors.white);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith(_TestAuth.new),
+          panProvider.overrideWith(_TestPan.new),
+          ipoListProvider.overrideWith(_TestIpos.new),
+          refreshJobProvider.overrideWith(_NoopRefresh.new),
+        ],
+        child: const IpoTrackerApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.themeMode, ThemeMode.system);
+    expect(app.theme?.brightness, Brightness.light);
+    expect(app.darkTheme?.brightness, Brightness.dark);
+  });
+
+  testWidgets('Dashboard follows system dark mode automatically with black top bar', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          panProvider.overrideWith(_TestPan.new),
+          ipoListProvider.overrideWith(_TestIpos.new),
+          refreshJobProvider.overrideWith(_NoopRefresh.new),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          darkTheme: AppTheme.dark,
+          themeMode: ThemeMode.system,
+          home: const DashboardScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+    expect(scaffold.backgroundColor, AppColors.darkBackground);
+
+    final appBarTheme = Theme.of(tester.element(find.byType(AppBar))).appBarTheme;
+    expect(appBarTheme.backgroundColor, Colors.black);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('LoginScreen renders cleanly in dark mode', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [authProvider.overrideWith(_TestAuth.new)],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          darkTheme: AppTheme.dark,
+          themeMode: ThemeMode.system,
+          home: const LoginScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,
+      AppColors.darkBackground,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('PanSettingsScreen renders cleanly in dark mode', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith(_TestAuth.new),
+          panProvider.overrideWith(_TestPan.new),
+          ipoListProvider.overrideWith(_TestIpos.new),
+          refreshJobProvider.overrideWith(_NoopRefresh.new),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          darkTheme: AppTheme.dark,
+          themeMode: ThemeMode.system,
+          home: const PanSettingsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,
+      AppColors.darkBackground,
+    );
     expect(tester.takeException(), isNull);
   });
 }

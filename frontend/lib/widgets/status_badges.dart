@@ -15,15 +15,17 @@ class CompanyAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = companyAvatarColor(name);
+    final color = companyAvatarColor(name, dark: context.isDarkMode);
     return Container(
       width: size,
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
+        color: color.withValues(alpha: context.isDarkMode ? 0.16 : 0.1),
         borderRadius: BorderRadius.circular(size * 0.28),
-        border: Border.all(color: color.withValues(alpha: 0.18)),
+        border: Border.all(
+          color: color.withValues(alpha: context.isDarkMode ? 0.28 : 0.18),
+        ),
       ),
       child: Text(
         companyMonogram(name),
@@ -45,9 +47,10 @@ class BoardBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final isSme = issueType.toUpperCase() == 'SME';
-    final fg = isSme ? const Color(0xFF6D28D9) : AppColors.primary;
-    final bg = isSme ? const Color(0xFFF3E8FF) : const Color(0xFFEFF6FF);
+    final fg = isSme ? palette.smeFg : palette.mainboardFg;
+    final bg = isSme ? palette.smeBg : palette.mainboardBg;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
@@ -75,10 +78,11 @@ class LifecycleBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final (fg, bg, showDot) = switch (lifecycle) {
-      IpoLifecycle.open => (AppColors.success, AppColors.successLight, true),
-      IpoLifecycle.upcoming => (AppColors.accent, const Color(0xFFDBEAFE), false),
-      _ => (AppColors.textSecondary, AppColors.neutralLight, false),
+      IpoLifecycle.open => (palette.success, palette.successLight, true),
+      IpoLifecycle.upcoming => (palette.accent, palette.upcomingBg, false),
+      _ => (palette.textSecondary, palette.neutralLight, false),
     };
 
     return Container(
@@ -126,7 +130,7 @@ class StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final visuals = statusVisuals(status);
+    final visuals = statusVisuals(status, palette: context.palette);
     final String label;
     switch (status) {
       case AllotmentStatusEnum.allotted:

@@ -24,10 +24,13 @@ class IpoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final isAllotted = ipo.status == AllotmentStatusEnum.allotted;
     final showApplyButton =
         !ipo.isUpcoming && (!isAllotted || isMultiPanAllMode);
     final showGmpBadge = ipo.gmpPercent != null;
+    final totalSubscription = ipo.subscription?.effectiveTotalTimes;
+    final showSubBadge = totalSubscription != null && totalSubscription > 0;
     final urgencyCue = formatUrgencyCue(ipo);
     final minInvestment =
         ipo.lotSize != null && ipo.effectiveIssuePrice != null
@@ -44,12 +47,12 @@ class IpoCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
           color: isAllotted
-              ? AppColors.success.withValues(alpha: 0.35)
-              : AppColors.border,
+              ? palette.success.withValues(alpha: 0.35)
+              : palette.border,
           width: isAllotted ? 1.25 : 1,
         ),
       ),
-      color: AppColors.surface,
+      color: palette.surface,
       child: InkWell(
         onTap: onTap,
         child: Column(
@@ -85,10 +88,10 @@ class IpoCard extends StatelessWidget {
                                 Expanded(
                                   child: Text(
                                     ipo.name,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 15,
                                       fontWeight: FontWeight.w700,
-                                      color: AppColors.textPrimary,
+                                      color: palette.textPrimary,
                                       letterSpacing: -0.2,
                                       height: 1.2,
                                     ),
@@ -101,10 +104,10 @@ class IpoCard extends StatelessWidget {
                             const SizedBox(height: 3),
                             Text(
                               registrarName,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w500,
-                                color: AppColors.textSecondary,
+                                color: palette.textSecondary,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -131,8 +134,8 @@ class IpoCard extends StatelessWidget {
                           ),
                           decoration: BoxDecoration(
                             color: ipo.lifecycle == IpoLifecycle.open
-                                ? AppColors.warningLight
-                                : AppColors.infoLight,
+                                ? palette.warningLight
+                                : palette.infoLight,
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: Text(
@@ -141,16 +144,16 @@ class IpoCard extends StatelessWidget {
                               fontSize: 10.5,
                               fontWeight: FontWeight.w700,
                               color: ipo.lifecycle == IpoLifecycle.open
-                                  ? AppColors.warning
-                                  : AppColors.info,
+                                  ? palette.warning
+                                  : palette.info,
                             ),
                           ),
                         ),
                       Text(
                         formatBiddingLabel(ipo),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11.5,
-                          color: AppColors.textSecondary,
+                          color: palette.textSecondary,
                           fontFeatures: tabularFigures,
                         ),
                       ),
@@ -165,9 +168,9 @@ class IpoCard extends StatelessWidget {
                         vertical: 7,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.surfaceSubtle,
+                        color: palette.surfaceSubtle,
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppColors.borderSubtle),
+                        border: Border.all(color: palette.borderSubtle),
                       ),
                       child: Row(
                         children: [
@@ -215,13 +218,13 @@ class IpoCard extends StatelessWidget {
                   ],
 
                   // Per-PAN breakdown pills when viewing All PANs
-                  if (isMultiPanAllMode) _buildPerPanBreakdown(ipo),
+                  if (isMultiPanAllMode) _buildPerPanBreakdown(ipo, palette),
 
                   // Profit breakdown card when allotted
-                  if (isAllotted) _buildAllotmentProfitBox(ipo),
+                  if (isAllotted) _buildAllotmentProfitBox(ipo, palette),
 
-                  // Bottom row: Apply action (left) + GMP badge (bottom-right)
-                  if (showApplyButton || showGmpBadge) ...[
+                  // Bottom row: Apply action (left) + Subscription/GMP badges (right)
+                  if (showApplyButton || showGmpBadge || showSubBadge) ...[
                     const SizedBox(height: 8),
                     const Divider(height: 1),
                     const SizedBox(height: 7),
@@ -245,10 +248,20 @@ class IpoCard extends StatelessWidget {
                                       : '+ I have applied'),
                             onTap: onApplyTap,
                           ),
-                        if (showGmpBadge)
-                          _GmpBadge(
-                            gmpPrice: ipo.gmpPrice,
-                            gmpPercent: ipo.gmpPercent!,
+                        if (showSubBadge || showGmpBadge)
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (showSubBadge)
+                                _SubscriptionBadge(times: totalSubscription),
+                              if (showGmpBadge)
+                                _GmpBadge(
+                                  gmpPrice: ipo.gmpPrice,
+                                  gmpPercent: ipo.gmpPercent!,
+                                ),
+                            ],
                           ),
                       ],
                     ),
@@ -262,7 +275,7 @@ class IpoCard extends StatelessWidget {
     );
   }
 
-  Widget _buildPerPanBreakdown(IpoItemModel ipo) {
+  Widget _buildPerPanBreakdown(IpoItemModel ipo, AppPalette palette) {
     final appliedChecks = ipo.panChecks.where((c) => c.hasApplied).toList();
     if (appliedChecks.isEmpty) return const SizedBox.shrink();
 
@@ -272,7 +285,7 @@ class IpoCard extends StatelessWidget {
         spacing: 6,
         runSpacing: 6,
         children: appliedChecks.map((check) {
-          final visuals = statusVisuals(check.status);
+          final visuals = statusVisuals(check.status, palette: palette);
           final statusSuffix =
               check.status == AllotmentStatusEnum.allotted &&
                       check.allottedQuantity != null &&
@@ -308,7 +321,7 @@ class IpoCard extends StatelessWidget {
     );
   }
 
-  Widget _buildAllotmentProfitBox(IpoItemModel ipo) {
+  Widget _buildAllotmentProfitBox(IpoItemModel ipo, AppPalette palette) {
     final shares = ipo.allottedQuantity ?? 0;
     final issuePrice = ipo.effectiveIssuePrice;
     final listingPrice = ipo.effectiveListingPrice;
@@ -319,16 +332,17 @@ class IpoCard extends StatelessWidget {
     final currentValue = ipo.totalCurrentValue;
 
     final isProfit = (profit ?? 0) >= 0;
-    final profitColor = isProfit ? AppColors.success : AppColors.error;
-    final accentColor = listingPrice != null ? profitColor : AppColors.primary;
+    final profitColor = isProfit ? palette.success : palette.error;
+    final solidBadgeColor = isProfit ? AppColors.success : AppColors.error;
+    final accentColor = listingPrice != null ? profitColor : palette.primaryFg;
 
     return Container(
       margin: const EdgeInsets.only(top: 7),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: accentColor.withValues(alpha: 0.045),
+        color: accentColor.withValues(alpha: 0.06),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: accentColor.withValues(alpha: 0.2)),
+        border: Border.all(color: accentColor.withValues(alpha: 0.22)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -348,8 +362,8 @@ class IpoCard extends StatelessWidget {
                       ? formatInr(listingPrice)
                       : 'Awaiting',
                   valueColor: listingPrice != null
-                      ? AppColors.textPrimary
-                      : AppColors.warning,
+                      ? palette.textPrimary
+                      : palette.warning,
                 ),
               ),
               if (gainPerShare != null && gainPct != null)
@@ -400,10 +414,10 @@ class IpoCard extends StatelessWidget {
                   children: [
                     Text(
                       '$shares Shares Allotted',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
+                        color: palette.textPrimary,
                         fontFeatures: tabularFigures,
                       ),
                     ),
@@ -411,9 +425,9 @@ class IpoCard extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         'Invested ${formatInr(invested)}${currentValue != null ? ' • Listed ${formatInr(currentValue)}' : ''}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
-                          color: AppColors.textSecondary,
+                          color: palette.textSecondary,
                           fontFeatures: tabularFigures,
                         ),
                       ),
@@ -429,7 +443,7 @@ class IpoCard extends StatelessWidget {
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
-                    color: profitColor,
+                    color: solidBadgeColor,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Column(
@@ -463,18 +477,18 @@ class IpoCard extends StatelessWidget {
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.warningLight,
+                    color: palette.warningLight,
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: AppColors.warningBright.withValues(alpha: 0.3),
+                      color: palette.warningBright.withValues(alpha: 0.3),
                     ),
                   ),
-                  child: const Text(
+                  child: Text(
                     'Listing Pending',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.warning,
+                      color: palette.warning,
                     ),
                   ),
                 ),
@@ -501,6 +515,7 @@ class _CardMetric extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Column(
       crossAxisAlignment:
           alignEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start,
@@ -509,10 +524,10 @@ class _CardMetric extends StatelessWidget {
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 10.5,
             fontWeight: FontWeight.w500,
-            color: AppColors.textSecondary,
+            color: palette.textSecondary,
           ),
         ),
         const SizedBox(height: 2),
@@ -523,11 +538,42 @@ class _CardMetric extends StatelessWidget {
           style: TextStyle(
             fontSize: 12.5,
             fontWeight: FontWeight.w700,
-            color: valueColor ?? AppColors.textPrimary,
+            color: valueColor ?? palette.textPrimary,
             fontFeatures: tabularFigures,
           ),
         ),
       ],
+    );
+  }
+}
+
+class _SubscriptionBadge extends StatelessWidget {
+  final double times;
+
+  const _SubscriptionBadge({required this.times});
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final fg = times >= 1 ? palette.info : palette.textSecondary;
+    final bg = times >= 1 ? palette.infoLight : palette.neutralLight;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: fg.withValues(alpha: 0.28)),
+      ),
+      child: Text(
+        'Sub ${formatSubscriptionTimes(times)}',
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          color: fg,
+          fontFeatures: tabularFigures,
+        ),
+      ),
     );
   }
 }
@@ -540,17 +586,18 @@ class _GmpBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final Color fg;
     final Color bg;
     if (gmpPercent < 5) {
-      fg = AppColors.error;
-      bg = AppColors.errorLight;
+      fg = palette.error;
+      bg = palette.errorLight;
     } else if (gmpPercent <= 20) {
-      fg = AppColors.warning;
-      bg = AppColors.warningLight;
+      fg = palette.warning;
+      bg = palette.warningLight;
     } else {
-      fg = AppColors.success;
-      bg = AppColors.successLight;
+      fg = palette.success;
+      bg = palette.successLight;
     }
 
     final sign = gmpPercent > 0 ? '+' : '';
@@ -592,10 +639,11 @@ class _ApplyTogglePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Material(
       color: hasApplied
-          ? AppColors.primary.withValues(alpha: 0.1)
-          : AppColors.surfaceSubtle,
+          ? palette.primaryFg.withValues(alpha: 0.12)
+          : palette.surfaceSubtle,
       borderRadius: BorderRadius.circular(20),
       child: InkWell(
         onTap: onTap,
@@ -606,8 +654,8 @@ class _ApplyTogglePill extends StatelessWidget {
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
               color: hasApplied
-                  ? AppColors.primary.withValues(alpha: 0.55)
-                  : AppColors.borderStrong,
+                  ? palette.primaryFg.withValues(alpha: 0.55)
+                  : palette.borderStrong,
             ),
           ),
           child: Row(
@@ -618,7 +666,7 @@ class _ApplyTogglePill extends StatelessWidget {
                     ? Icons.check_circle_rounded
                     : Icons.add_circle_outline_rounded,
                 size: 15,
-                color: hasApplied ? AppColors.primary : AppColors.textSecondary,
+                color: hasApplied ? palette.primaryFg : palette.textSecondary,
               ),
               const SizedBox(width: 6),
               Text(
@@ -626,7 +674,7 @@ class _ApplyTogglePill extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: hasApplied ? AppColors.primary : AppColors.textPrimary,
+                  color: hasApplied ? palette.primaryFg : palette.textPrimary,
                   fontFeatures: tabularFigures,
                 ),
               ),

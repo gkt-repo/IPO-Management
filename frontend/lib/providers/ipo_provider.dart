@@ -7,6 +7,17 @@ import '../core/constants/api_constants.dart';
 import '../core/models/ipo_model.dart';
 import '../core/models/dashboard_summary_model.dart';
 
+enum DashboardTab { open, closed, upcoming, applied }
+
+extension DashboardTabLabel on DashboardTab {
+  String get label => switch (this) {
+    DashboardTab.open => 'Open',
+    DashboardTab.closed => 'Closed',
+    DashboardTab.upcoming => 'Upcoming',
+    DashboardTab.applied => 'Applied',
+  };
+}
+
 class IpoListState {
   final bool isLoading;
   final List<IpoItemModel> ipos;
@@ -17,6 +28,7 @@ class IpoListState {
   selectedStatusFilter; // 'ALL', 'ALLOTTED', 'NOT_ALLOTTED', 'PENDING'
   final String searchQuery;
   final IpoLifecycle selectedLifecycle;
+  final bool showAppliedOnly;
   final String? selectedPanId; // null = All PANs
 
   IpoListState({
@@ -28,37 +40,80 @@ class IpoListState {
     this.selectedStatusFilter = 'ALL',
     this.searchQuery = '',
     this.selectedLifecycle = IpoLifecycle.open,
+    this.showAppliedOnly = false,
     this.selectedPanId,
   });
+
+  DashboardTab get selectedTab => showAppliedOnly
+      ? DashboardTab.applied
+      : switch (selectedLifecycle) {
+          IpoLifecycle.closed => DashboardTab.closed,
+          IpoLifecycle.upcoming => DashboardTab.upcoming,
+          _ => DashboardTab.open,
+        };
 
   factory IpoListState.initial() =>
       IpoListState(isLoading: false, ipos: [], selectedIssueType: 'MAINBOARD');
 
   IpoItemModel project(IpoItemModel ipo) => ipo.forPan(selectedPanId);
 
-  List<IpoItemModel> get filteredIpos => filteredIposAt(DateTime.now());
+  List<IpoItemModel> get filteredIpos =>
+      showAppliedOnly ? filteredIposForApplied() : filteredIposAt(DateTime.now());
 
-  List<IpoItemModel> filteredIposAt(DateTime now) {
+  List<IpoItemModel> filteredIposFor(IpoLifecycle lifecycle) =>
+      filteredIposAt(DateTime.now(), lifecycle: lifecycle);
+
+  List<IpoItemModel> filteredIposForApplied() {
     final result = ipos
         .map(project)
         .where((ipo) {
           if (ipo.issueType != selectedIssueType) return false;
-          if (ipo.lifecycleAt(now) != selectedLifecycle) return false;
+          if (!ipo.hasApplied) return false;
           return _matchesSearchAndStatus(ipo);
         })
         .toList();
     result.sort((a, b) {
-      final dateA = selectedLifecycle == IpoLifecycle.upcoming
+      final dateA = a.closesAt ?? a.listingDate ?? a.opensAt;
+      final dateB = b.closesAt ?? b.listingDate ?? b.opensAt;
+      if (dateA == null && dateB != null) return 1;
+      if (dateA != null && dateB == null) return -1;
+      final cmp = dateA == null || dateB == null ? 0 : dateB.compareTo(dateA);
+      return cmp != 0 ? cmp : a.name.compareTo(b.name);
+    });
+    return result;
+  }
+
+  List<IpoItemModel> filteredIposForTab(DashboardTab tab) =>
+      tab == DashboardTab.applied
+          ? filteredIposForApplied()
+          : filteredIposFor(switch (tab) {
+              DashboardTab.closed => IpoLifecycle.closed,
+              DashboardTab.upcoming => IpoLifecycle.upcoming,
+              _ => IpoLifecycle.open,
+            });
+
+  List<IpoItemModel> filteredIposAt(DateTime now, {IpoLifecycle? lifecycle}) {
+    final activeLifecycle = lifecycle ?? selectedLifecycle;
+    final result = ipos
+        .map(project)
+        .where((ipo) {
+          if (ipo.issueType != selectedIssueType) return false;
+          if (ipo.lifecycleAt(now) != activeLifecycle) return false;
+          return _matchesSearchAndStatus(ipo);
+        })
+        .toList();
+    result.sort((a, b) {
+      final dateA = activeLifecycle == IpoLifecycle.upcoming
           ? a.opensAt
           : a.closesAt ?? a.listingDate;
-      final dateB = selectedLifecycle == IpoLifecycle.upcoming
+      final dateB = activeLifecycle == IpoLifecycle.upcoming
           ? b.opensAt
           : b.closesAt ?? b.listingDate;
       if (dateA == null && dateB != null) return 1;
       if (dateA != null && dateB == null) return -1;
       final cmp = dateA == null || dateB == null ? 0 : dateA.compareTo(dateB);
-      return (selectedLifecycle == IpoLifecycle.closed ? -cmp : cmp) != 0
-          ? (selectedLifecycle == IpoLifecycle.closed ? -cmp : cmp)
+      return (activeLifecycle == IpoLifecycle.closed ? -cmp : cmp) != 0
+          ? (activeLifecycle == IpoLifecycle.closed ? -cmp : cmp)
           : a.name.compareTo(b.name);
     });
     return result;
@@ -121,6 +176,23 @@ class IpoListState {
             _matchesSearchAndStatus(ipo),
       )
       .length;
+
+  int get appliedCount => ipos
+      .map(project)
+      .where(
+        (ipo) =>
+            ipo.issueType == selectedIssueType &&
+            ipo.hasApplied &&
+            _matchesSearchAndStatus(ipo),
+      )
+      .length;
+
+  int tabCount(DashboardTab tab) => switch (tab) {
+    DashboardTab.open => lifecycleCount(IpoLifecycle.open),
+    DashboardTab.closed => lifecycleCount(IpoLifecycle.closed),
+    DashboardTab.upcoming => lifecycleCount(IpoLifecycle.upcoming),
+    DashboardTab.applied => appliedCount,
+  };
 
   List<IpoItemModel> get unscheduledIpos =>
       ipos
@@ -227,6 +299,7 @@ class IpoListState {
     String? selectedStatusFilter,
     String? searchQuery,
     IpoLifecycle? selectedLifecycle,
+    bool? showAppliedOnly,
     String? selectedPanId,
     bool clearSelectedPanId = false,
   }) {
@@ -239,6 +312,7 @@ class IpoListState {
       selectedStatusFilter: selectedStatusFilter ?? this.selectedStatusFilter,
       searchQuery: searchQuery ?? this.searchQuery,
       selectedLifecycle: selectedLifecycle ?? this.selectedLifecycle,
+      showAppliedOnly: showAppliedOnly ?? this.showAppliedOnly,
       selectedPanId: clearSelectedPanId
           ? null
           : selectedPanId ?? this.selectedPanId,
@@ -520,12 +594,28 @@ class IpoListNotifier extends Notifier<IpoListState> {
   void setLifecycleFilter(IpoLifecycle lifecycle) {
     state = state.copyWith(
       selectedLifecycle: lifecycle,
+      showAppliedOnly: false,
       selectedStatusFilter: 'ALL',
     );
   }
 
+  void setDashboardTab(DashboardTab tab) {
+    if (tab == DashboardTab.applied) {
+      state = state.copyWith(
+        showAppliedOnly: true,
+        selectedStatusFilter: 'ALL',
+      );
+      return;
+    }
+    setLifecycleFilter(switch (tab) {
+      DashboardTab.closed => IpoLifecycle.closed,
+      DashboardTab.upcoming => IpoLifecycle.upcoming,
+      _ => IpoLifecycle.open,
+    });
+  }
+
   void setStatusFilter(String status) {
-    if (status == 'ALL') {
+    if (status == 'ALL' || state.showAppliedOnly) {
       state = state.copyWith(selectedStatusFilter: status);
       return;
     }

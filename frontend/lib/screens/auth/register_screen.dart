@@ -46,6 +46,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final authState = ref.watch(authProvider);
 
     return PopScope(
@@ -69,16 +70,16 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             Icon(
               Icons.verified_user_outlined,
               size: 14,
-              color: AppColors.textSecondary.withValues(alpha: 0.9),
+              color: palette.textSecondary.withValues(alpha: 0.9),
             ),
             const SizedBox(width: 6),
-            const Flexible(
+            Flexible(
               child: Text(
                 'Zero spam • Encrypted storage',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 11.5,
-                  color: AppColors.textSecondary,
+                  color: palette.textSecondary,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -95,26 +96,26 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: AppColors.errorLight.withValues(alpha: 0.7),
+                      color: palette.errorLight.withValues(alpha: 0.75),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: AppColors.error.withValues(alpha: 0.28),
+                        color: palette.error.withValues(alpha: 0.3),
                       ),
                     ),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.error_outline_rounded,
-                          color: AppColors.error,
+                          color: palette.error,
                           size: 18,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             authState.errorMessage!,
-                            style: const TextStyle(
-                              color: AppColors.error,
+                            style: TextStyle(
+                              color: palette.error,
                               fontSize: 13,
                               fontWeight: FontWeight.w500,
                             ),
@@ -231,10 +232,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   alignment: WrapAlignment.center,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    const Text(
+                    Text(
                       'Already have an account?',
                       style: TextStyle(
-                        color: AppColors.textSecondary,
+                        color: palette.textSecondary,
                         fontSize: 13.5,
                       ),
                     ),

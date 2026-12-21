@@ -100,6 +100,7 @@ model IPO {
   currentPrice           Float?             // Current market price (CMP) e.g. 740.0
   symbol                 String?            // Exchange ticker symbol e.g. "PARASHLTH.NS"
   lotSize                Int?
+  issueSize              Float?             // Total issue size in INR (rupees) e.g. 3067200000 for ₹306.72 Cr
   gmpPrice               Float?             // Grey Market Premium in INR e.g. 35.0
   gmpPercent             Float?             // GMP percentage over upper price band e.g. 29.17
   gmpEstListingPrice     Float?             // Estimated listing price based on GMP

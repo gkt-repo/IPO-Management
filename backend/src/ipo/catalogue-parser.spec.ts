@@ -1,13 +1,24 @@
-import { calendarDate, companyKey, enrichGroww, mergeIssues, parseGroww, parseNse } from './catalogue-parser';
+import {
+  calendarDate,
+  companyKey,
+  enrichGroww,
+  mergeIssues,
+  parseGroww,
+  parseGrowwSubscription,
+  parseNse,
+  parseNseCategorySubscription,
+} from './catalogue-parser';
 import { ipoLifecycle } from './ipo-lifecycle';
 const page = (props: object) => `<script id="__NEXT_DATA__">${JSON.stringify({ props: { pageProps: props } })}</script>`;
 const row = { company: 'Zetwerk Manufacturing Businesses Limited', symbol: 'ZETWERK', securityType: 'EQ', ipoStartDate: '15-OCT-2026', ipoEndDate: '19-OCT-2026', listingDate: '23-OCT-2026', issuePrice: '151', priceRange: 'Rs.143 to Rs.151' };
 
 describe('Catalogue parsing', () => {
   it('reads exchange schedules and excludes debt and invalid dates', () => {
-    const issues = parseNse([row, { ...row, securityType: 'DEBT' }, { ...row, ipoEndDate: '31-FEB-2026' }], 'nse');
+    const issues = parseNse([{ ...row, issueSize: '2621500' }, { ...row, securityType: 'DEBT' }, { ...row, ipoEndDate: '31-FEB-2026' }], 'nse');
     expect(issues).toHaveLength(1);
     expect(issues[0]).toMatchObject({ issueType: 'MAINBOARD', priceBand: '₹143 - ₹151', issuePrice: 151 });
+    // NSE issueSize is share count excluding anchor portion, not INR rupees.
+    expect(issues[0].issueSize).toBeUndefined();
     expect(ipoLifecycle(issues[0], new Date('2026-10-28T14:00:00Z'))).toBe('CLOSED');
     expect(calendarDate('31-FEB-2026')).toBeUndefined();
     expect(calendarDate('2026-13-01')).toBeUndefined();
@@ -36,10 +47,80 @@ describe('Catalogue parsing', () => {
   it('validates detail identity, response shape and registrar URLs', () => {
     const issue = parseNse([row], 'nse')[0];
     expect(() => enrichGroww(issue, page({ ipoData: { symbol: 'OTHER' } }))).toThrow('identity mismatch');
-    const result = enrichGroww(issue, page({ ipoData: { symbol: 'ZETWERK', lotSize: 99, allotmentDate: '2026-10-21T00:00:00', rtaLink: 'https://untrusted.example/ipo' } }));
+    const result = enrichGroww(issue, page({ ipoData: { symbol: 'ZETWERK', lotSize: 99, issueSize: 3067200000, allotmentDate: '2026-10-21T00:00:00', rtaLink: 'https://untrusted.example/ipo' } }));
     expect(result.lotSize).toBe(99);
+    expect(result.issueSize).toBe(3067200000);
+    expect(result.issueSizeChecked).toBe(true);
     expect(result.registrar).toBeUndefined();
     expect(result.allotmentDate?.toISOString()).toBe('2026-10-21T00:00:00.000Z');
+    const merged = mergeIssues([result, { ...issue, exchangeVerified: true, source: 'nse' }]);
+    expect(merged[0].issueSize).toBe(3067200000);
     expect(() => parseGroww('<html>unavailable</html>', 'groww')).toThrow();
+  });
+
+  it('parses NSE consolidated category subscription with bNII/sNII and skips sub-rows and all-zero SME payloads', () => {
+    const now = new Date('2026-12-21T14:00:00Z');
+    const sub = parseNseCategorySubscription({
+      updateTime: 'Updated as on 21-Dec-2026 19:00:00',
+      dataList: [
+        { srNo: 'Sr.No.', category: 'Category', noOfShareOffered: 'No.of shares offered/reserved', noOfSharesBid: 'No. of shares bid for', noOfTotalMeant: 'No. of times' },
+        { srNo: '1', category: 'Qualified Institutional Buyers(QIBs)', noOfShareOffered: '749000', noOfSharesBid: '9311274', noOfTotalMeant: '12.4316' },
+        { srNo: '1(a)', category: 'Foreign Institutional Investors(FIIs)', noOfShareOffered: '', noOfSharesBid: '439830', noOfTotalMeant: '' },
+        { srNo: '2', category: 'Non Institutional Investors', noOfShareOffered: '561750', noOfSharesBid: '6660378', noOfTotalMeant: '11.8565' },
+        { srNo: '2.1', category: 'Non Institutional Investors(Bid amount of more than Ten Lakh Rupees)', noOfShareOffered: '374500', noOfSharesBid: '4556970', noOfTotalMeant: '12.1681' },
+        { srNo: '2.2', category: 'Non Institutional Investors(Bid amount of more than Two Lakh Rupees upto Ten Lakh Rupees)', noOfShareOffered: '187250', noOfSharesBid: '2103408', noOfTotalMeant: '11.2332' },
+        { srNo: '3', category: 'Retail Individual Investors(RIIs)', noOfShareOffered: '1310750', noOfSharesBid: '6440328', noOfTotalMeant: '4.9135' },
+        { srNo: null, category: 'Total', noOfShareOffered: '2621500.0', noOfSharesBid: '2.241198E7', noOfTotalMeant: '8.5493' },
+      ],
+    }, now);
+
+    expect(sub).toMatchObject({
+      source: 'NSE',
+      totalTimes: 8.5493,
+      updatedAt: '2026-12-21T13:30:00.000Z',
+      checkedAt: now.toISOString(),
+    });
+    expect(sub?.categories.map((c) => c.key)).toEqual(['QIB', 'NII', 'BNII', 'SNII', 'RETAIL', 'TOTAL']);
+    expect(sub?.categories[0]).toMatchObject({ key: 'QIB', label: 'QIB', times: 12.4316, sharesOffered: 749000, sharesBid: 9311274 });
+
+    // All-zero-rate SME response (even with non-zero noOfSharesBid, like NSE's DASRA response)
+    // should return undefined so caller falls back to Groww.
+    const emptySme = parseNseCategorySubscription({
+      dataList: [
+        { srNo: '1', category: 'Qualified Institutional Buyers(QIBs)', noOfShareOffered: '0', noOfSharesBid: '0', noOfTotalMeant: '0.00' },
+        { srNo: '1 (a)', category: 'Foreign Institutional Investors(FIIs)', noOfShareOffered: '0', noOfSharesBid: '500', noOfTotalMeant: '9.99' },
+        { srNo: null, category: 'Total', noOfShareOffered: '0.0', noOfSharesBid: '2338800.0', noOfTotalMeant: '0.00' },
+      ],
+    }, now);
+    expect(emptySme).toBeUndefined();
+  });
+
+  it('parses Groww subscriptionRates including SME and ignores all-zero payloads', () => {
+    const now = new Date('2026-12-21T14:00:00Z');
+    const issue = parseNse([row], 'nse')[0];
+    const enriched = enrichGroww(issue, page({
+      ipoData: {
+        symbol: 'ZETWERK',
+        subscriptionUpdatedAt: '2026-12-21T18:56:09',
+        subscriptionRates: [
+          { category: 'QIB', categoryName: 'Qualified Institutional Buyers', subscriptionRate: 3.33 },
+          { category: 'NII', categoryName: 'Non-Institutional Investor', subscriptionRate: 0.84 },
+          { category: 'RETAIL', categoryName: 'Retail Individual Investor', subscriptionRate: 0.1 },
+          { category: 'TOTAL', categoryName: 'Total', subscriptionRate: 0.41 },
+        ],
+      },
+    }), now);
+
+    expect(enriched.subscription).toMatchObject({
+      source: 'GROWW',
+      totalTimes: 0.41,
+      updatedAt: '2026-12-21T13:26:09.000Z',
+      checkedAt: now.toISOString(),
+    });
+    expect(enriched.subscription?.categories.map((c) => c.key)).toEqual(['QIB', 'NII', 'RETAIL', 'TOTAL']);
+
+    expect(parseGrowwSubscription({
+      subscriptionRates: [{ category: 'TOTAL', subscriptionRate: 0 }],
+    }, now)).toBeUndefined();
   });
 });

@@ -133,6 +133,81 @@ class PanIpoCheckModel {
   }
 }
 
+class SubscriptionCategoryModel {
+  final String key;
+  final String label;
+  final double times;
+  final double? sharesOffered;
+  final double? sharesBid;
+
+  SubscriptionCategoryModel({
+    required this.key,
+    required this.label,
+    required this.times,
+    this.sharesOffered,
+    this.sharesBid,
+  });
+
+  factory SubscriptionCategoryModel.fromJson(Map<String, dynamic> json) {
+    return SubscriptionCategoryModel(
+      key: (json['key'] as String? ?? 'OTHER').toUpperCase(),
+      label: json['label'] as String? ?? (json['key'] as String? ?? 'Other'),
+      times: (json['times'] as num?)?.toDouble() ?? 0.0,
+      sharesOffered: (json['sharesOffered'] as num?)?.toDouble(),
+      sharesBid: (json['sharesBid'] as num?)?.toDouble(),
+    );
+  }
+}
+
+class IpoSubscriptionModel {
+  final String source; // 'NSE' or 'GROWW'
+  final double? totalTimes;
+  final List<SubscriptionCategoryModel> categories;
+  final DateTime? updatedAt;
+  final DateTime? checkedAt;
+  final bool isFinal;
+
+  IpoSubscriptionModel({
+    required this.source,
+    this.totalTimes,
+    required this.categories,
+    this.updatedAt,
+    this.checkedAt,
+    this.isFinal = false,
+  });
+
+  double? get effectiveTotalTimes {
+    if (totalTimes != null) return totalTimes;
+    for (final c in categories) {
+      if (c.key == 'TOTAL') return c.times;
+    }
+    return null;
+  }
+
+  static IpoSubscriptionModel? tryFromJson(dynamic raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final rawCats = raw['categories'];
+    if (rawCats is! List || rawCats.isEmpty) return null;
+    final categories = rawCats
+        .whereType<Map<String, dynamic>>()
+        .map(SubscriptionCategoryModel.fromJson)
+        .toList();
+    if (categories.isEmpty) return null;
+    return IpoSubscriptionModel(
+      source: (raw['source'] as String? ?? 'NSE').toUpperCase(),
+      totalTimes: (raw['totalTimes'] as num?)?.toDouble(),
+      categories: categories,
+      updatedAt: raw['updatedAt'] is String
+          ? DateTime.tryParse(raw['updatedAt'] as String)
+          : null,
+      checkedAt: raw['checkedAt'] is String
+          ? DateTime.tryParse(raw['checkedAt'] as String)
+          : null,
+      isFinal: raw['final'] as bool? ?? false,
+    );
+  }
+}
+
 class IpoItemModel {
   final String id;
   final String? externalId;
@@ -146,10 +221,12 @@ class IpoItemModel {
   final double? listingPrice;
   final double? currentPrice;
   final int? lotSize;
+  final double? issueSize;
   final double? gmpPrice;
   final double? gmpPercent;
   final double? gmpEstListingPrice;
   final DateTime? gmpUpdatedAt;
+  final IpoSubscriptionModel? subscription;
   final DateTime? allotmentDate;
   final DateTime? listingDate;
   final String registrar;
@@ -180,10 +257,12 @@ class IpoItemModel {
     this.listingPrice,
     this.currentPrice,
     this.lotSize,
+    this.issueSize,
     this.gmpPrice,
     this.gmpPercent,
     this.gmpEstListingPrice,
     this.gmpUpdatedAt,
+    this.subscription,
     this.allotmentDate,
     this.listingDate,
     required this.registrar,
@@ -366,6 +445,9 @@ class IpoItemModel {
           ? (json['currentPrice'] as num).toDouble()
           : null,
       lotSize: lotSize,
+      issueSize: json['issueSize'] != null
+          ? (json['issueSize'] as num).toDouble()
+          : null,
       gmpPrice: json['gmpPrice'] != null
           ? (json['gmpPrice'] as num).toDouble()
           : null,
@@ -378,6 +460,7 @@ class IpoItemModel {
       gmpUpdatedAt: json['gmpUpdatedAt'] != null
           ? DateTime.tryParse(json['gmpUpdatedAt'] as String)
           : null,
+      subscription: IpoSubscriptionModel.tryFromJson(json['subscription']),
       allotmentDate: json['allotmentDate'] != null
           ? parseScheduleDate(json['allotmentDate'] as String?)
           : null,
@@ -421,10 +504,12 @@ class IpoItemModel {
     double? listingPrice,
     double? currentPrice,
     int? lotSize,
+    double? issueSize,
     double? gmpPrice,
     double? gmpPercent,
     double? gmpEstListingPrice,
     DateTime? gmpUpdatedAt,
+    IpoSubscriptionModel? subscription,
     DateTime? allotmentDate,
     DateTime? listingDate,
     String? registrar,
@@ -455,10 +540,12 @@ class IpoItemModel {
       listingPrice: listingPrice ?? this.listingPrice,
       currentPrice: currentPrice ?? this.currentPrice,
       lotSize: lotSize ?? this.lotSize,
+      issueSize: issueSize ?? this.issueSize,
       gmpPrice: gmpPrice ?? this.gmpPrice,
       gmpPercent: gmpPercent ?? this.gmpPercent,
       gmpEstListingPrice: gmpEstListingPrice ?? this.gmpEstListingPrice,
       gmpUpdatedAt: gmpUpdatedAt ?? this.gmpUpdatedAt,
+      subscription: subscription ?? this.subscription,
       allotmentDate: allotmentDate ?? this.allotmentDate,
       listingDate: listingDate ?? this.listingDate,
       registrar: registrar ?? this.registrar,

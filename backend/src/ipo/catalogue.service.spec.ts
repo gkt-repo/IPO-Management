@@ -58,13 +58,15 @@ describe('Catalogue synchronization', () => {
     expect(records.some((r) => r.name === 'Carver Roboweld')).toBe(true);
   });
   it('coalesces concurrent requests and respects refresh interval', async () => {
+    // 4 catalogue feeds + 2 NSE ipo-active-category calls (open BLSPOLY + unfinalized recently-closed ZETWERK)
     await Promise.all([service.refreshIfDue(), service.refreshIfDue(), service.refreshIfDue()]);
-    expect(global.fetch).toHaveBeenCalledTimes(4);
+    expect(global.fetch).toHaveBeenCalledTimes(6);
     await service.refreshIfDue();
-    expect(global.fetch).toHaveBeenCalledTimes(4);
+    expect(global.fetch).toHaveBeenCalledTimes(6);
+    // 16 min later: BLSPOLY is due again; ZETWERK has no snapshot & is finalized-window so backs off 24h.
     jest.setSystemTime(new Date('2026-10-28T14:16:00Z'));
     await service.refreshIfDue();
-    expect(global.fetch).toHaveBeenCalledTimes(8);
+    expect(global.fetch).toHaveBeenCalledTimes(11);
   });
 });
 
@@ -97,5 +99,173 @@ describe('catalogue authority across refresh cycles', () => {
     nseDown = false;
     await service.refreshIfDue(true);
     expect(old.closeDate.toISOString()).toBe('2026-10-31T00:00:00.000Z');
+  });
+
+  it('backfills missing issueSize from Groww detail page even if recently checked', async () => {
+    const old: any = {
+      id: 'issue-size-backfill',
+      name: 'Example Limited',
+      symbol: 'EXAMPLE.NS',
+      issueType: 'MAINBOARD',
+      openDate: new Date('2026-10-28'),
+      closeDate: new Date('2026-10-30'),
+      issueSize: null,
+      metadata: {
+        catalogue: {
+          detailsCheckedAt: '2026-10-28T13:00:00Z',
+          issueSizeChecked: false,
+        },
+      },
+    };
+    const prisma: any = {
+      iPO: {
+        findMany: async () => [old],
+        updateMany: async () => ({}),
+        update: async ({ data }) => Object.assign(old, Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined))),
+      },
+    };
+    const listHtml = `<script id="__NEXT_DATA__">${JSON.stringify({ props: { pageProps: { openDataList: [{
+      companyName: 'Example Limited', symbol: 'EXAMPLE', isSme: false, searchId: 'example-ipo', openingDate: '2026-10-28', closingDate: '2026-10-30',
+    }] } } })}</script>`;
+    const detailHtml = `<script id="__NEXT_DATA__">${JSON.stringify({ props: { pageProps: { ipoData: {
+      symbol: 'EXAMPLE', lotSize: 18, issueSize: 3067200000,
+    } } } })}</script>`;
+    global.fetch = jest.fn(async (url: string) => {
+      if (url.includes('/ipo/example-ipo')) return { ok: true, text: async () => detailHtml };
+      if (url.includes('groww')) return { ok: true, text: async () => listHtml };
+      throw new Error('offline');
+    }) as any;
+    const service = new CatalogueService(prisma);
+    jest.useFakeTimers().setSystemTime(new Date('2026-10-28T14:00:00Z'));
+    try {
+      await service.refreshIfDue(true);
+      expect(old.issueSize).toBe(3067200000);
+      expect(old.metadata.catalogue.issueSizeChecked).toBe(true);
+    } finally {
+      service.onModuleDestroy();
+      jest.useRealTimers();
+    }
+  });
+
+  it('uses NSE active category for open Mainboard, falls back to Groww on all-zero NSE, and freezes closed snapshots', async () => {
+    const mainboard: any = {
+      id: 'mb-1', name: 'Mainboard Co', symbol: 'MAINCO.NS', issueType: 'MAINBOARD',
+      openDate: new Date('2026-10-27'), closeDate: new Date('2026-10-29'),
+      issueSize: 100000000,
+      metadata: { catalogue: { detailsCheckedAt: '2026-10-28T13:50:00Z', issueSizeChecked: true } },
+    };
+    const sme: any = {
+      id: 'sme-1', name: 'SME Co', symbol: 'SMECO.NS', issueType: 'SME',
+      openDate: new Date('2026-10-27'), closeDate: new Date('2026-10-29'),
+      issueSize: 50000000,
+      metadata: { catalogue: { detailsCheckedAt: '2026-10-28T13:50:00Z', issueSizeChecked: true } },
+    };
+    const prisma: any = {
+      iPO: {
+        findMany: async () => [mainboard, sme],
+        updateMany: async () => ({}),
+        update: async ({ where, data }) => {
+          const target = where.id === 'mb-1' ? mainboard : sme;
+          return Object.assign(target, Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined)));
+        },
+      },
+    };
+    const growwList = `<script id="__NEXT_DATA__">${JSON.stringify({ props: { pageProps: { openDataList: [
+      { companyName: 'Mainboard Co', symbol: 'MAINCO', isSme: false, searchId: 'mainco-ipo', openingDate: '2026-10-27', closingDate: '2026-10-29' },
+      { companyName: 'SME Co', symbol: 'SMECO', isSme: true, searchId: 'smeco-ipo', openingDate: '2026-10-27', closingDate: '2026-10-29' },
+    ] } } })}</script>`;
+    const nseCurrent = [
+      { companyName: 'Mainboard Co', symbol: 'MAINCO', series: 'EQ', issueStartDate: '27-Oct-2026', issueEndDate: '29-Oct-2026' },
+      { companyName: 'SME Co', symbol: 'SMECO', series: 'SME', issueStartDate: '27-Oct-2026', issueEndDate: '29-Oct-2026' },
+    ];
+    const nseCatMain = {
+      updateTime: 'Updated as on 28-Oct-2026 15:00:00',
+      dataList: [
+        { srNo: '1', category: 'Qualified Institutional Buyers(QIBs)', noOfShareOffered: '100', noOfSharesBid: '500', noOfTotalMeant: '5.0' },
+        { srNo: '2.1', category: 'Non Institutional Investors(Bid amount of more than Ten Lakh Rupees)', noOfShareOffered: '50', noOfSharesBid: '150', noOfTotalMeant: '3.0' },
+        { srNo: '3', category: 'Retail Individual Investors(RIIs)', noOfShareOffered: '200', noOfSharesBid: '400', noOfTotalMeant: '2.0' },
+        { srNo: null, category: 'Total', noOfShareOffered: '350', noOfSharesBid: '1050', noOfTotalMeant: '3.0' },
+      ],
+    };
+    const growwSmeDetail = `<script id="__NEXT_DATA__">${JSON.stringify({ props: { pageProps: { ipoData: {
+      symbol: 'SMECO',
+      subscriptionUpdatedAt: '2026-10-28T15:05:00',
+      subscriptionRates: [
+        { category: 'QIB', subscriptionRate: 1.5 },
+        { category: 'RETAIL', subscriptionRate: 2.25 },
+        { category: 'TOTAL', subscriptionRate: 1.9 },
+      ],
+    } } } })}</script>`;
+    const growwMainFallback = `<script id="__NEXT_DATA__">${JSON.stringify({ props: { pageProps: { ipoData: {
+      symbol: 'MAINCO',
+      subscriptionUpdatedAt: '2026-10-28T15:06:00',
+      subscriptionRates: [{ category: 'TOTAL', subscriptionRate: 4.2 }],
+    } } } })}</script>`;
+
+    let mainReturnsZero = false;
+    let growwMainUpdatedAt = '2026-10-28T14:50:00';
+    let nseCatCalls = 0;
+    global.fetch = jest.fn(async (url: string) => {
+      if (url.includes('ipo-active-category?symbol=MAINCO')) {
+        nseCatCalls++;
+        return {
+          ok: true,
+          text: async () => JSON.stringify(mainReturnsZero ? { dataList: [{ srNo: '1', category: 'Qualified Institutional Buyers(QIBs)', noOfSharesBid: '999', noOfTotalMeant: '0.00' }] } : nseCatMain),
+        };
+      }
+      if (url.includes('/ipo/smeco-ipo')) return { ok: true, text: async () => growwSmeDetail };
+      if (url.includes('/ipo/mainco-ipo')) {
+        const html = `<script id="__NEXT_DATA__">${JSON.stringify({ props: { pageProps: { ipoData: {
+          symbol: 'MAINCO',
+          subscriptionUpdatedAt: growwMainUpdatedAt,
+          subscriptionRates: [{ category: 'TOTAL', subscriptionRate: 4.2 }],
+        } } } })}</script>`;
+        return { ok: true, text: async () => html };
+      }
+      if (url.includes('groww')) return { ok: true, text: async () => growwList };
+      return { ok: true, text: async () => JSON.stringify(nseCurrent) };
+    }) as any;
+
+    const service = new CatalogueService(prisma);
+    jest.useFakeTimers().setSystemTime(new Date('2026-10-28T10:00:00Z'));
+    try {
+      await service.refreshIfDue(true);
+      expect(mainboard.metadata.subscription).toMatchObject({ source: 'NSE', totalTimes: 3, final: false });
+      expect(mainboard.metadata.subscription.categories.map((c: any) => c.key)).toEqual(['QIB', 'BNII', 'RETAIL', 'TOTAL']);
+      expect(sme.metadata.subscription).toMatchObject({ source: 'GROWW', totalTimes: 1.9, final: false });
+
+      // Groww fallback only 6 min newer does NOT flicker away a richer NSE snapshot.
+      mainReturnsZero = true;
+      growwMainUpdatedAt = '2026-10-28T15:06:00';
+      jest.setSystemTime(new Date('2026-10-28T10:20:00Z'));
+      await service.refreshIfDue(true);
+      expect(mainboard.metadata.subscription).toMatchObject({ source: 'NSE', totalTimes: 3, final: false });
+
+      // Groww fallback 2h+ newer replaces a genuinely stale NSE snapshot.
+      growwMainUpdatedAt = '2026-10-28T17:10:00';
+      jest.setSystemTime(new Date('2026-10-28T11:45:00Z'));
+      await service.refreshIfDue(true);
+      expect(mainboard.metadata.subscription).toMatchObject({ source: 'GROWW', totalTimes: 4.2, final: false });
+
+      // 30 min after close (17:30 IST on 29 Oct): still within 6h reconciliation window -> NOT frozen yet!
+      mainReturnsZero = false;
+      jest.setSystemTime(new Date('2026-10-29T12:00:00Z'));
+      await service.refreshIfDue(true);
+      expect(mainboard.metadata.subscription).toMatchObject({ source: 'NSE', final: false });
+      expect(sme.metadata.subscription).toMatchObject({ source: 'GROWW', final: false });
+
+      // >6h after close (23:30 IST on 29 Oct): fetch final snapshot, freeze final: true, then stop calling NSE.
+      jest.setSystemTime(new Date('2026-10-29T18:00:00Z'));
+      await service.refreshIfDue(true);
+      expect(mainboard.metadata.subscription).toMatchObject({ source: 'NSE', final: true });
+      expect(sme.metadata.subscription).toMatchObject({ source: 'GROWW', final: true });
+      const callsAfterFreeze = nseCatCalls;
+      jest.setSystemTime(new Date('2026-10-31T10:00:00Z'));
+      await service.refreshIfDue(true);
+      expect(nseCatCalls).toBe(callsAfterFreeze);
+    } finally {
+      service.onModuleDestroy();
+      jest.useRealTimers();
+    }
   });
 });

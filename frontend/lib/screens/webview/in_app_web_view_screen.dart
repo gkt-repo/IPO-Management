@@ -92,6 +92,7 @@ class _InAppWebViewScreenState extends State<InAppWebViewScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final isHttps = widget.url.toLowerCase().startsWith('https://');
     final host = extractHost(widget.url);
 
@@ -102,7 +103,7 @@ class _InAppWebViewScreenState extends State<InAppWebViewScreen> {
         await _handleBack();
       },
       child: Scaffold(
-        backgroundColor: AppColors.background,
+        backgroundColor: palette.background,
         appBar: AppBar(
           leading: IconButton(
             icon: const Icon(Icons.arrow_back_rounded),
@@ -169,31 +170,31 @@ class _InAppWebViewScreenState extends State<InAppWebViewScreen> {
                 minHeight: 3,
                 value: _loadingProgress > 0 ? _loadingProgress : null,
                 color: AppColors.accentSky,
-                backgroundColor: AppColors.primary.withValues(alpha: 0.12),
+                backgroundColor: palette.borderSubtle,
               ),
             if (_showTipBanner)
               Container(
                 padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
-                decoration: const BoxDecoration(
-                  color: AppColors.infoLight,
+                decoration: BoxDecoration(
+                  color: palette.infoLight,
                   border: Border(
-                    bottom: BorderSide(color: AppColors.border),
+                    bottom: BorderSide(color: palette.border),
                   ),
                 ),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.verified_user_outlined,
                       size: 17,
-                      color: AppColors.info,
+                      color: palette.info,
                     ),
                     const SizedBox(width: 9),
-                    const Expanded(
+                    Expanded(
                       child: Text(
                         'Enter your full PAN directly on the registrar’s official form to verify allotment.',
                         style: TextStyle(
                           fontSize: 12,
-                          color: AppColors.textPrimary,
+                          color: palette.textPrimary,
                           height: 1.3,
                         ),
                       ),
@@ -201,10 +202,10 @@ class _InAppWebViewScreenState extends State<InAppWebViewScreen> {
                     IconButton(
                       visualDensity: VisualDensity.compact,
                       tooltip: 'Dismiss tip',
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.close_rounded,
                         size: 17,
-                        color: AppColors.textSecondary,
+                        color: palette.textSecondary,
                       ),
                       onPressed: () => setState(() => _showTipBanner = false),
                     ),
@@ -221,33 +222,33 @@ class _InAppWebViewScreenState extends State<InAppWebViewScreen> {
                           children: [
                             Container(
                               padding: const EdgeInsets.all(14),
-                              decoration: const BoxDecoration(
-                                color: AppColors.warningLight,
+                              decoration: BoxDecoration(
+                                color: palette.warningLight,
                                 shape: BoxShape.circle,
                               ),
-                              child: const Icon(
+                              child: Icon(
                                 Icons.wifi_off_rounded,
                                 size: 30,
-                                color: AppColors.warning,
+                                color: palette.warning,
                               ),
                             ),
                             const SizedBox(height: 14),
-                            const Text(
+                            Text(
                               'Could not load registrar portal',
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
+                                color: palette.textPrimary,
                               ),
                             ),
                             const SizedBox(height: 6),
                             Text(
                               _loadError!,
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 13,
-                                color: AppColors.textSecondary,
+                                color: palette.textSecondary,
                               ),
                             ),
                             const SizedBox(height: 16),

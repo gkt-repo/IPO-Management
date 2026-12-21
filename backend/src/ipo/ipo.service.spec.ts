@@ -224,4 +224,69 @@ describe('IPO listing filters, legacy data repair, and multi-PAN aggregation', (
       where: { savedPanId: { in: ['pan-1'] }, ipo: { isActive: true } },
     }));
   });
+
+  it('exposes issueSize in listIpos and getIpoDetails responses', async () => {
+    prisma.iPO.findMany.mockResolvedValue([
+      {
+        id: 'ipo-size',
+        name: 'Sized IPO Limited',
+        slug: 'sized-ipo-limited',
+        issueType: 'MAINBOARD',
+        openDate: new Date('2026-10-26'),
+        closeDate: new Date('2026-10-28'),
+        lotSize: 18,
+        issueSize: 3067200000,
+        registrar: 'KFINTECH',
+      },
+    ]);
+    const list = await service.listIpos('user');
+    expect(list[0].issueSize).toBe(3067200000);
+
+    prisma.iPO.findUnique.mockResolvedValue({
+      id: 'ipo-size',
+      name: 'Sized IPO Limited',
+      slug: 'sized-ipo-limited',
+      issueType: 'MAINBOARD',
+      openDate: new Date('2026-10-26'),
+      closeDate: new Date('2026-10-28'),
+      lotSize: 18,
+      issueSize: 3067200000,
+      registrar: 'KFINTECH',
+      officialVerificationUrl: '',
+    });
+    const detail = await service.getIpoDetails('ipo-size', 'user');
+    expect(detail.ipo.issueSize).toBe(3067200000);
+  });
+
+  it('exposes subscription breakdown in listIpos and getIpoDetails responses', async () => {
+    const subscription = {
+      source: 'NSE',
+      totalTimes: 8.55,
+      categories: [
+        { key: 'QIB', label: 'QIB', times: 12.43, sharesOffered: 749000, sharesBid: 9311274 },
+        { key: 'TOTAL', label: 'Total', times: 8.55 },
+      ],
+      updatedAt: '2026-10-28T13:30:00.000Z',
+      checkedAt: '2026-10-28T13:35:00.000Z',
+      final: false,
+    };
+    const record = {
+      id: 'ipo-sub',
+      name: 'Subscribed IPO Limited',
+      slug: 'subscribed-ipo-limited',
+      issueType: 'MAINBOARD',
+      openDate: new Date('2026-10-26'),
+      closeDate: new Date('2026-10-28'),
+      registrar: 'KFINTECH',
+      officialVerificationUrl: '',
+      metadata: { subscription },
+    };
+    prisma.iPO.findMany.mockResolvedValue([record]);
+    const list = await service.listIpos('user');
+    expect(list[0].subscription).toEqual(subscription);
+
+    prisma.iPO.findUnique.mockResolvedValue(record);
+    const detail = await service.getIpoDetails('ipo-sub', 'user');
+    expect(detail.ipo.subscription).toEqual(subscription);
+  });
 });

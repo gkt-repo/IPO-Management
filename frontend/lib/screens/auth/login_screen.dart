@@ -90,6 +90,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final authState = ref.watch(authProvider);
 
     return AuthScreenShell(
@@ -102,16 +103,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           Icon(
             Icons.verified_user_outlined,
             size: 14,
-            color: AppColors.textSecondary.withValues(alpha: 0.9),
+            color: palette.textSecondary.withValues(alpha: 0.9),
           ),
           const SizedBox(width: 6),
-          const Flexible(
+          Flexible(
             child: Text(
               'PANs encrypted at rest with AES-256-GCM',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 11.5,
-                color: AppColors.textSecondary,
+                color: palette.textSecondary,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -124,21 +125,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
+              Text(
                 'Welcome back',
                 style: TextStyle(
                   fontSize: 19,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+                  color: palette.textPrimary,
                   letterSpacing: -0.3,
                 ),
               ),
               const SizedBox(height: 4),
-              const Text(
+              Text(
                 'Sign in to check your latest allotment results.',
                 style: TextStyle(
                   fontSize: 13,
-                  color: AppColors.textSecondary,
+                  color: palette.textSecondary,
                 ),
               ),
               const SizedBox(height: 20),
@@ -147,26 +148,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: AppColors.errorLight.withValues(alpha: 0.7),
+                    color: palette.errorLight.withValues(alpha: 0.75),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: AppColors.error.withValues(alpha: 0.28),
+                      color: palette.error.withValues(alpha: 0.3),
                     ),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.error_outline_rounded,
-                        color: AppColors.error,
+                        color: palette.error,
                         size: 18,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           authState.errorMessage!,
-                          style: const TextStyle(
-                            color: AppColors.error,
+                          style: TextStyle(
+                            color: palette.error,
                             fontSize: 13,
                             fontWeight: FontWeight.w500,
                           ),
@@ -259,10 +260,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 alignment: WrapAlignment.center,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Text(
+                  Text(
                     "Don't have an account?",
                     style: TextStyle(
-                      color: AppColors.textSecondary,
+                      color: palette.textSecondary,
                       fontSize: 13.5,
                     ),
                   ),
@@ -440,18 +441,19 @@ class _ForgotPasswordOtpDialogState extends State<ForgotPasswordOtpDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return AlertDialog(
       title: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: AppColors.infoLight,
+              color: palette.infoLight,
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.lock_reset_rounded,
-              color: AppColors.accent,
+              color: palette.accent,
               size: 20,
             ),
           ),
@@ -467,11 +469,11 @@ class _ForgotPasswordOtpDialogState extends State<ForgotPasswordOtpDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (!_otpSent) ...[
-              const Text(
+              Text(
                 'Enter your registered email address to receive a 6-digit OTP to reset your password.',
                 style: TextStyle(
                   fontSize: 13,
-                  color: AppColors.textSecondary,
+                  color: palette.textSecondary,
                   height: 1.4,
                 ),
               ),
@@ -492,17 +494,17 @@ class _ForgotPasswordOtpDialogState extends State<ForgotPasswordOtpDialog> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: AppColors.successLight.withValues(alpha: 0.65),
+                    color: palette.successLight.withValues(alpha: 0.75),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: AppColors.success.withValues(alpha: 0.35),
+                      color: palette.success.withValues(alpha: 0.35),
                     ),
                   ),
                   child: Text(
                     _infoMessage!,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12.5,
-                      color: AppColors.success,
+                      color: palette.success,
                       height: 1.35,
                     ),
                   ),
@@ -514,10 +516,10 @@ class _ForgotPasswordOtpDialogState extends State<ForgotPasswordOtpDialog> {
                     child: Text(
                       _emailController.text.trim(),
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.textSecondary,
+                        color: palette.textSecondary,
                       ),
                     ),
                   ),
@@ -633,26 +635,26 @@ class _ForgotPasswordOtpDialogState extends State<ForgotPasswordOtpDialog> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: AppColors.errorLight.withValues(alpha: 0.7),
+                  color: palette.errorLight.withValues(alpha: 0.75),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: AppColors.error.withValues(alpha: 0.28),
+                    color: palette.error.withValues(alpha: 0.3),
                   ),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.info_outline_rounded,
-                      color: AppColors.error,
+                      color: palette.error,
                       size: 18,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         _errorMessage!,
-                        style: const TextStyle(
-                          color: AppColors.error,
+                        style: TextStyle(
+                          color: palette.error,
                           fontSize: 12.5,
                         ),
                       ),
@@ -772,18 +774,19 @@ class _ForgotPasswordHintDialogState extends State<_ForgotPasswordHintDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return AlertDialog(
       title: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: AppColors.infoLight,
+              color: palette.infoLight,
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.lightbulb_outline_rounded,
-              color: AppColors.accent,
+              color: palette.accent,
               size: 20,
             ),
           ),
@@ -798,11 +801,11 @@ class _ForgotPasswordHintDialogState extends State<_ForgotPasswordHintDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
+            Text(
               'Enter your registered email address to view the password hint you created during registration.',
               style: TextStyle(
                 fontSize: 13,
-                color: AppColors.textSecondary,
+                color: palette.textSecondary,
                 height: 1.4,
               ),
             ),
@@ -823,10 +826,10 @@ class _ForgotPasswordHintDialogState extends State<_ForgotPasswordHintDialog> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: AppColors.successLight.withValues(alpha: 0.65),
+                  color: palette.successLight.withValues(alpha: 0.75),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: AppColors.success.withValues(alpha: 0.35),
+                    color: palette.success.withValues(alpha: 0.35),
                   ),
                 ),
                 child: Column(
@@ -834,18 +837,18 @@ class _ForgotPasswordHintDialogState extends State<_ForgotPasswordHintDialog> {
                   children: [
                     Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.key_rounded,
-                          color: AppColors.success,
+                          color: palette.success,
                           size: 16,
                         ),
                         const SizedBox(width: 6),
-                        const Expanded(
+                        Expanded(
                           child: Text(
                             'Your Password Hint',
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
-                              color: AppColors.success,
+                              color: palette.success,
                               fontSize: 12.5,
                             ),
                           ),
@@ -856,7 +859,7 @@ class _ForgotPasswordHintDialogState extends State<_ForgotPasswordHintDialog> {
                           icon: Icon(
                             _copied ? Icons.check_rounded : Icons.copy_rounded,
                             size: 16,
-                            color: AppColors.success,
+                            color: palette.success,
                           ),
                           onPressed: () {
                             Clipboard.setData(
@@ -870,10 +873,10 @@ class _ForgotPasswordHintDialogState extends State<_ForgotPasswordHintDialog> {
                     const SizedBox(height: 6),
                     SelectableText(
                       _hintResult!,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 15.5,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
+                        color: palette.textPrimary,
                       ),
                     ),
                   ],
@@ -885,26 +888,26 @@ class _ForgotPasswordHintDialogState extends State<_ForgotPasswordHintDialog> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: AppColors.errorLight.withValues(alpha: 0.7),
+                  color: palette.errorLight.withValues(alpha: 0.75),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: AppColors.error.withValues(alpha: 0.28),
+                    color: palette.error.withValues(alpha: 0.3),
                   ),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.info_outline_rounded,
-                      color: AppColors.error,
+                      color: palette.error,
                       size: 18,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         _errorResult!,
-                        style: const TextStyle(
-                          color: AppColors.error,
+                        style: TextStyle(
+                          color: palette.error,
                           fontSize: 12.5,
                         ),
                       ),
