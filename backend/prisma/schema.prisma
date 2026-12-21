@@ -100,6 +100,11 @@ model IPO {
   currentPrice           Float?             // Current market price (CMP) e.g. 740.0
   symbol                 String?            // Exchange ticker symbol e.g. "PARASHLTH.NS"
   lotSize                Int?
+  gmpPrice               Float?             // Grey Market Premium in INR e.g. 35.0
+  gmpPercent             Float?             // GMP percentage over upper price band e.g. 29.17
+  gmpEstListingPrice     Float?             // Estimated listing price based on GMP
+  gmpUpdatedAt           DateTime?          // When GMP was last fetched
+  gmpSource              String?            // Source identifier e.g. "IPOGURU"
   allotmentDate          DateTime?
   listingDate            DateTime?
   registrar              String             // e.g. "KFINTECH", "MUFG_INTIME", "BIGSHARE", "SKYLINE", etc.
@@ -184,4 +189,16 @@ model RefreshJob {
   @@index([userId, status])
   @@index([startedAt])
   @@map("refresh_jobs")
+}
+
+model GmpSyncState {
+  id            String    @id
+  dayKey        String    // IST calendar day "YYYY-MM-DD"
+  requestsUsed  Int       @default(0)
+  lastFetchedAt DateTime?
+  lastStatus    String?
+  lastError     String?
+  updatedAt     DateTime  @updatedAt
+
+  @@map("gmp_sync_state")
 }

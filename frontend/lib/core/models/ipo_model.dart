@@ -146,6 +146,10 @@ class IpoItemModel {
   final double? listingPrice;
   final double? currentPrice;
   final int? lotSize;
+  final double? gmpPrice;
+  final double? gmpPercent;
+  final double? gmpEstListingPrice;
+  final DateTime? gmpUpdatedAt;
   final DateTime? allotmentDate;
   final DateTime? listingDate;
   final String registrar;
@@ -176,6 +180,10 @@ class IpoItemModel {
     this.listingPrice,
     this.currentPrice,
     this.lotSize,
+    this.gmpPrice,
+    this.gmpPercent,
+    this.gmpEstListingPrice,
+    this.gmpUpdatedAt,
     this.allotmentDate,
     this.listingDate,
     required this.registrar,
@@ -358,6 +366,18 @@ class IpoItemModel {
           ? (json['currentPrice'] as num).toDouble()
           : null,
       lotSize: lotSize,
+      gmpPrice: json['gmpPrice'] != null
+          ? (json['gmpPrice'] as num).toDouble()
+          : null,
+      gmpPercent: json['gmpPercent'] != null
+          ? (json['gmpPercent'] as num).toDouble()
+          : null,
+      gmpEstListingPrice: json['gmpEstListingPrice'] != null
+          ? (json['gmpEstListingPrice'] as num).toDouble()
+          : null,
+      gmpUpdatedAt: json['gmpUpdatedAt'] != null
+          ? DateTime.tryParse(json['gmpUpdatedAt'] as String)
+          : null,
       allotmentDate: json['allotmentDate'] != null
           ? parseScheduleDate(json['allotmentDate'] as String?)
           : null,
@@ -401,6 +421,10 @@ class IpoItemModel {
     double? listingPrice,
     double? currentPrice,
     int? lotSize,
+    double? gmpPrice,
+    double? gmpPercent,
+    double? gmpEstListingPrice,
+    DateTime? gmpUpdatedAt,
     DateTime? allotmentDate,
     DateTime? listingDate,
     String? registrar,
@@ -431,6 +455,10 @@ class IpoItemModel {
       listingPrice: listingPrice ?? this.listingPrice,
       currentPrice: currentPrice ?? this.currentPrice,
       lotSize: lotSize ?? this.lotSize,
+      gmpPrice: gmpPrice ?? this.gmpPrice,
+      gmpPercent: gmpPercent ?? this.gmpPercent,
+      gmpEstListingPrice: gmpEstListingPrice ?? this.gmpEstListingPrice,
+      gmpUpdatedAt: gmpUpdatedAt ?? this.gmpUpdatedAt,
       allotmentDate: allotmentDate ?? this.allotmentDate,
       listingDate: listingDate ?? this.listingDate,
       registrar: registrar ?? this.registrar,

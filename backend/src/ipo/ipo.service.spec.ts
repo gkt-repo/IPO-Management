@@ -29,7 +29,13 @@ describe('IPO listing filters, legacy data repair, and multi-PAN aggregation', (
         findFirst: jest.fn().mockResolvedValue(null),
       },
     };
-    service = new IpoService(prisma, { getOfficialRegistrarUrl: () => '' } as any, {} as any, { refreshIfDue: jest.fn() } as any);
+    service = new IpoService(
+      prisma,
+      { getOfficialRegistrarUrl: () => '' } as any,
+      {} as any,
+      { refreshIfDue: jest.fn() } as any,
+      { start: jest.fn().mockResolvedValue(undefined), getStatus: jest.fn() } as any,
+    );
     const ipo = (id: string, open: string, close: string) => ({
       id, name: id, issueType: 'SME', openDate: new Date(open), closeDate: new Date(close),
       allotmentDate: new Date('2026-11-10'), listingDate: null, listingPrice: null,

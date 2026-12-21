@@ -25,6 +25,11 @@ export class IpoController {
     return this.ipoService.getCatalogueStatus();
   }
 
+  @Get('gmp-status')
+  getGmpStatus() {
+    return this.ipoService.getGmpStatus();
+  }
+
   @Get('dashboard')
   async getDashboardSummary(
     @CurrentUser() user: { id: string },

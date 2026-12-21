@@ -27,10 +27,7 @@ class IpoCard extends StatelessWidget {
     final isAllotted = ipo.status == AllotmentStatusEnum.allotted;
     final showApplyButton =
         !ipo.isUpcoming && (!isAllotted || isMultiPanAllMode);
-    final showRegistrarLink =
-        ipo.officialVerificationUrl.isNotEmpty &&
-        onOpenRegistrar != null &&
-        !ipo.isUpcoming;
+    final showGmpBadge = ipo.gmpPercent != null;
     final urgencyCue = formatUrgencyCue(ipo);
     final minInvestment =
         ipo.lotSize != null && ipo.effectiveIssuePrice != null
@@ -223,8 +220,8 @@ class IpoCard extends StatelessWidget {
                   // Profit breakdown card when allotted
                   if (isAllotted) _buildAllotmentProfitBox(ipo),
 
-                  // Action row (comfortable hit targets, wraps cleanly on narrow phones)
-                  if (showApplyButton || showRegistrarLink) ...[
+                  // Bottom row: Apply action (left) + GMP badge (bottom-right)
+                  if (showApplyButton || showGmpBadge) ...[
                     const SizedBox(height: 8),
                     const Divider(height: 1),
                     const SizedBox(height: 7),
@@ -248,35 +245,10 @@ class IpoCard extends StatelessWidget {
                                       : '+ I have applied'),
                             onTap: onApplyTap,
                           ),
-                        if (showRegistrarLink)
-                          InkWell(
-                            onTap: onOpenRegistrar,
-                            borderRadius: BorderRadius.circular(10),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 7,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    'Open $registrarName',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.accent,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  const Icon(
-                                    Icons.open_in_new_rounded,
-                                    size: 13.5,
-                                    color: AppColors.accent,
-                                  ),
-                                ],
-                              ),
-                            ),
+                        if (showGmpBadge)
+                          _GmpBadge(
+                            gmpPrice: ipo.gmpPrice,
+                            gmpPercent: ipo.gmpPercent!,
                           ),
                       ],
                     ),
@@ -556,6 +528,53 @@ class _CardMetric extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _GmpBadge extends StatelessWidget {
+  final double? gmpPrice;
+  final double gmpPercent;
+
+  const _GmpBadge({required this.gmpPrice, required this.gmpPercent});
+
+  @override
+  Widget build(BuildContext context) {
+    final Color fg;
+    final Color bg;
+    if (gmpPercent < 5) {
+      fg = AppColors.error;
+      bg = AppColors.errorLight;
+    } else if (gmpPercent <= 20) {
+      fg = AppColors.warning;
+      bg = AppColors.warningLight;
+    } else {
+      fg = AppColors.success;
+      bg = AppColors.successLight;
+    }
+
+    final sign = gmpPercent > 0 ? '+' : '';
+    final pctText = '$sign${gmpPercent.toStringAsFixed(1)}%';
+    final priceText = gmpPrice != null
+        ? '${gmpPrice! >= 0 ? '' : '-'}₹${gmpPrice!.abs().toStringAsFixed(gmpPrice! % 1 == 0 ? 0 : 1)} '
+        : '';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: fg.withValues(alpha: 0.3)),
+      ),
+      child: Text(
+        'GMP $priceText($pctText)',
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          color: fg,
+          fontFeatures: tabularFigures,
+        ),
+      ),
     );
   }
 }

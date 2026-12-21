@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ipo_tracker/core/constants/app_colors.dart';
 import 'package:ipo_tracker/core/models/ipo_model.dart';
 import 'package:ipo_tracker/core/models/pan_model.dart';
 import 'package:ipo_tracker/core/theme/app_theme.dart';
@@ -172,8 +173,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('MUFG Intime'), findsOneWidget);
-    expect(find.text('Open MUFG Intime'), findsOneWidget);
+    expect(find.text('Open MUFG Intime'), findsNothing);
     expect(find.byTooltip('Clear search'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byType(TextField),
+      ),
+      findsOneWidget,
+    );
 
     await tester.enterText(find.byType(TextField), 'Nonexistent');
     await tester.pumpAndSettle();
@@ -228,8 +236,56 @@ void main() {
 
     expect(find.text('Min / Lot'), findsOneWidget);
     expect(find.text('₹10,000'), findsOneWidget);
-    expect(find.text('Open KFintech'), findsOneWidget);
+    expect(find.text('Open KFintech'), findsNothing);
     expect(find.text('LISTING P&L'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('IpoCard renders GMP badge with red/yellow/green thresholds', (tester) async {
+    Future<void> pumpWithGmp(double? price, double? percent) async {
+      final ipo = IpoItemModel(
+        id: 'gmp-test',
+        name: 'Acme Test Limited',
+        slug: 'acme-test',
+        issueType: 'MAINBOARD',
+        openDate: DateTime.now().add(const Duration(days: 2)),
+        closeDate: DateTime.now().add(const Duration(days: 4)),
+        priceBand: '₹100 - ₹110',
+        lotSize: 100,
+        gmpPrice: price,
+        gmpPercent: percent,
+        registrar: 'KFINTECH',
+        officialVerificationUrl: 'https://ipostatus.kfintech.com/',
+        status: AllotmentStatusEnum.pending,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: IpoCard(
+              ipo: ipo,
+              isMultiPanAllMode: false,
+              totalPanCount: 1,
+              onTap: () {},
+              onApplyTap: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await pumpWithGmp(null, null);
+    expect(find.textContaining('GMP'), findsNothing);
+
+    await pumpWithGmp(3, 3.0);
+    expect(tester.widget<Text>(find.text('GMP ₹3 (+3.0%)')).style?.color, AppColors.error);
+
+    await pumpWithGmp(12, 12.0);
+    expect(tester.widget<Text>(find.text('GMP ₹12 (+12.0%)')).style?.color, AppColors.warning);
+
+    await pumpWithGmp(35, 29.2);
+    expect(tester.widget<Text>(find.text('GMP ₹35 (+29.2%)')).style?.color, AppColors.success);
     expect(tester.takeException(), isNull);
   });
 

@@ -5,6 +5,7 @@ import { MarketPriceService } from './market-price.service';
 import { AllotmentStatus, IssueType, Prisma } from '@prisma/client';
 import { biddingTime, ipoLifecycle } from './ipo-lifecycle';
 import { CatalogueService } from './catalogue.service';
+import { GmpService } from './gmp.service';
 import { companyKey } from './catalogue-parser';
 import { lockUser } from '../common/user-lock';
 import { ToggleAppliedDto } from './dto/toggle-applied.dto';
@@ -39,6 +40,7 @@ export class IpoService implements OnModuleInit {
     private readonly peekService: PeekService,
     private readonly marketPriceService: MarketPriceService,
     private readonly catalogueService: CatalogueService,
+    private readonly gmpService: GmpService,
   ) {}
 
   async onModuleInit() {
@@ -53,10 +55,12 @@ export class IpoService implements OnModuleInit {
     this.catalogueService.start()
       .then(() => this.syncDynamicCataloguesIfDue(true))
       .then(() => this.marketPriceService.syncListingPrices())
+      .then(() => this.gmpService.start())
       .catch((err) => this.logger.warn(`Initial catalogue sync: ${err.message}`));
   }
 
   getCatalogueStatus() { return this.catalogueService.getStatus(); }
+  getGmpStatus() { return this.gmpService.getStatus(); }
 
   /** Repair only exact legacy seed schedules; never overwrite imported schedules. */
   async repairLegacySchedules() {
@@ -339,6 +343,11 @@ export class IpoService implements OnModuleInit {
         currentPrice: ipo.currentPrice ?? null,
         symbol: ipo.symbol ?? null,
         lotSize: ipo.lotSize,
+        gmpPrice: ipo.gmpPrice ?? null,
+        gmpPercent: ipo.gmpPercent ?? null,
+        gmpEstListingPrice: ipo.gmpEstListingPrice ?? null,
+        gmpUpdatedAt: ipo.gmpUpdatedAt ?? null,
+        gmpSource: ipo.gmpSource ?? null,
         allotmentDate: ipo.allotmentDate,
         listingDate: ipo.listingDate,
         registrar: ipo.registrar,
@@ -420,6 +429,11 @@ export class IpoService implements OnModuleInit {
         listingPrice: ipo.listingPrice ?? null,
         currentPrice: ipo.currentPrice ?? null,
         symbol: ipo.symbol ?? null,
+        gmpPrice: ipo.gmpPrice ?? null,
+        gmpPercent: ipo.gmpPercent ?? null,
+        gmpEstListingPrice: ipo.gmpEstListingPrice ?? null,
+        gmpUpdatedAt: ipo.gmpUpdatedAt ?? null,
+        gmpSource: ipo.gmpSource ?? null,
         officialVerificationUrl: ipo.officialVerificationUrl || this.peekService.getOfficialRegistrarUrl(ipo.registrar),
       },
       userPans: allPans.map((pan) => ({ id: pan.id, label: pan.label, masked: pan.panMasked })),
