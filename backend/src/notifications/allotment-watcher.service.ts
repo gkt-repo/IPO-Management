@@ -21,7 +21,14 @@ import {
 
 const WATCHER_TICK_MS = 15 * 60_000;
 const NOT_ALLOTTED_GRACE_MS = 60 * 60_000; // Wait until >= 1h past watch start (6 PM IST) for empty "not found" confirmation.
+const NO_RECORD_RECHECK_INTERVAL_MS = 2 * 60 * 60_000; // Relaxed re-check for previously notified NO_RECORD_FOUND rows.
+const INTERVAL_JITTER_SLACK_MS = 60_000; // Avoid skipping a tick by milliseconds of timer jitter.
 const CHECK_CONCURRENCY = 3;
+
+function isDiscoveryEligibleRegistrar(registrar?: string | null): boolean {
+  const reg = (registrar || '').trim().toUpperCase();
+  return !reg || reg === 'UNKNOWN' || isAutoCheckableRegistrar(reg);
+}
 
 export interface PendingNotificationDelivery {
   id: string;
@@ -99,7 +106,17 @@ export class AllotmentWatcherService implements OnModuleDestroy {
   }
 
   async executeCycle(now = new Date()): Promise<void> {
-    // 1. Fetch active IPOs with at least one applied check that still needs polling or notification.
+    // 0. Retry any recent notifications whose push or email delivery failed transiently.
+    if (typeof this.notificationService.retryFailedDeliveries === 'function') {
+      try {
+        await this.notificationService.retryFailedDeliveries(now);
+      } catch (err: any) {
+        this.logger.warn(`Notification retry pass failed: ${err?.message ?? 'unknown error'}`);
+      }
+    }
+
+    // 1. Fetch active IPOs with at least one applied check that still needs polling,
+    //    notification, or relaxed safety re-checking after an empty "record not found".
     const candidateIpos = await this.prisma.iPO.findMany({
       where: {
         isActive: true,
@@ -112,6 +129,11 @@ export class AllotmentWatcherService implements OnModuleDestroy {
                 status: AllotmentStatus.ALLOTTED,
                 notifiedOutcome: { not: 'ALLOTTED' },
               },
+              {
+                status: AllotmentStatus.NOT_ALLOTTED,
+                errorCode: 'NO_RECORD_FOUND',
+                notifiedOutcome: 'NOT_ALLOTTED',
+              },
             ],
           },
         },
@@ -120,34 +142,51 @@ export class AllotmentWatcherService implements OnModuleDestroy {
 
     if (candidateIpos.length === 0) return;
 
-    // 2. Keep only KFintech / MUFG IPOs inside their active watch window.
+    // 2. Keep UNKNOWN (eligible for discovery) and KFintech / MUFG IPOs inside their watch window.
+    //    Explicitly non-auto-checkable registrars (Bigshare, Skyline, etc.) are skipped.
     const activeIpos: { ipo: IPO; startAt: Date; intervalMs: number }[] = [];
     for (const ipo of candidateIpos) {
-      if (!isAutoCheckableRegistrar(ipo.registrar)) continue;
+      if (!isDiscoveryEligibleRegistrar(ipo.registrar)) continue;
       const window = allotmentWatchWindow(ipo, now);
-      if (!window.active) continue;
-      const readiness = allotmentReadiness(ipo, now);
-      if ('reason' in readiness) continue;
-      activeIpos.push({ ipo, startAt: window.startAt, intervalMs: window.intervalMs });
+      if (window.active) {
+        const readiness = allotmentReadiness(ipo, now);
+        if ('reason' in readiness) continue;
+        activeIpos.push({ ipo, startAt: window.startAt, intervalMs: window.intervalMs });
+      } else if (
+        'reason' in window &&
+        window.reason === 'NO_SCHEDULE' &&
+        isAutoCheckableRegistrar(ipo.registrar) &&
+        isNumericRegistrarClientId(ipo.externalId) &&
+        ipo.createdAt &&
+        now.getTime() - ipo.createdAt.getTime() <= 72 * 3_600_000
+      ) {
+        activeIpos.push({ ipo, startAt: ipo.createdAt, intervalMs: 60 * 60_000 });
+      }
     }
 
     if (activeIpos.length === 0) return;
 
-    // 3. Phase 1 — Discovery Gate: never send PANs until numeric registrar clientId is confirmed.
-    const missingClientIds = activeIpos
-      .filter(({ ipo }) => !isNumericRegistrarClientId(ipo.externalId))
+    // 3. Phase 1 — Discovery Gate: resolve UNKNOWN registrars or missing numeric clientIds
+    //    before sending any PANs.
+    const needsDiscoveryIds = activeIpos
+      .filter(
+        ({ ipo }) =>
+          !isAutoCheckableRegistrar(ipo.registrar) ||
+          !isNumericRegistrarClientId(ipo.externalId),
+      )
       .map(({ ipo }) => ipo.id);
 
     if (
-      missingClientIds.length > 0 &&
+      needsDiscoveryIds.length > 0 &&
       this.ipoService &&
-      now.getTime() - this.lastDiscoveryAttemptAt >= WATCH_DISCOVERY_INTERVAL_MS
+      now.getTime() - this.lastDiscoveryAttemptAt >=
+        WATCH_DISCOVERY_INTERVAL_MS - INTERVAL_JITTER_SLACK_MS
     ) {
       this.lastDiscoveryAttemptAt = now.getTime();
       try {
         await this.ipoService.syncDynamicCataloguesIfDue();
         const refreshed = await this.prisma.iPO.findMany({
-          where: { id: { in: missingClientIds } },
+          where: { id: { in: needsDiscoveryIds } },
         });
         const byId = new Map(refreshed.map((i) => [i.id, i]));
         for (const item of activeIpos) {
@@ -161,7 +200,9 @@ export class AllotmentWatcherService implements OnModuleDestroy {
 
     // 4. Phase 2 — Targeted checks + per-user grouped notification evaluation.
     for (const { ipo, startAt, intervalMs } of activeIpos) {
-      if (!isNumericRegistrarClientId(ipo.externalId)) continue;
+      if (!isAutoCheckableRegistrar(ipo.registrar) || !isNumericRegistrarClientId(ipo.externalId)) {
+        continue;
+      }
       await this.processIpo(ipo, startAt, intervalMs, now);
     }
   }
@@ -177,6 +218,11 @@ export class AllotmentWatcherService implements OnModuleDestroy {
             status: AllotmentStatus.ALLOTTED,
             notifiedOutcome: { not: 'ALLOTTED' },
           },
+          {
+            status: AllotmentStatus.NOT_ALLOTTED,
+            errorCode: 'NO_RECORD_FOUND',
+            notifiedOutcome: 'NOT_ALLOTTED',
+          },
         ],
       },
       include: {
@@ -188,7 +234,10 @@ export class AllotmentWatcherService implements OnModuleDestroy {
 
     if (checks.length === 0) return;
 
-    const cutoff = new Date(now.getTime() - intervalMs);
+    const primaryCutoff = new Date(now.getTime() - intervalMs + INTERVAL_JITTER_SLACK_MS);
+    const recheckCutoff = new Date(
+      now.getTime() - NO_RECORD_RECHECK_INTERVAL_MS + INTERVAL_JITTER_SLACK_MS,
+    );
     const dueByUser = new Map<string, string[]>();
     const affectedUserIds = new Set<string>();
 
@@ -196,6 +245,8 @@ export class AllotmentWatcherService implements OnModuleDestroy {
       const userId = check.savedPan.userId;
       affectedUserIds.add(userId);
       if (check.status === AllotmentStatus.ALLOTTED) continue;
+      const isSafetyRecheck = check.notifiedOutcome === 'NOT_ALLOTTED';
+      const cutoff = isSafetyRecheck ? recheckCutoff : primaryCutoff;
       if (check.lastAutoCheckedAt && check.lastAutoCheckedAt > cutoff) continue;
 
       const list = dueByUser.get(userId) ?? [];

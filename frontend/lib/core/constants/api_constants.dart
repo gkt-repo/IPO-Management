@@ -31,5 +31,4 @@ class ApiConstants {
   static const String notificationPreferences = '/api/notifications/preferences';
   static const String notificationDevices = '/api/notifications/devices';
   static const String notificationDevicesUnregister = '/api/notifications/devices/unregister';
-  static const String notificationTest = '/api/notifications/test';
 }

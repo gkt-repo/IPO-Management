@@ -5,6 +5,7 @@ import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/services/notification_service.dart';
 import 'core/theme/app_theme.dart';
+import 'providers/auth_provider.dart';
 import 'providers/notification_provider.dart';
 import 'router/app_router.dart';
 
@@ -80,6 +81,13 @@ class _IpoTrackerAppState extends ConsumerState<IpoTrackerApp> {
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
+    final authState = ref.watch(authProvider);
+    final isReady = !authState.isLoading && authState.isAuthenticated;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      NotificationService.instance.setNavigationReady(isReady);
+    });
 
     return MaterialApp.router(
       title: 'Indian IPO Allotment Tracker',

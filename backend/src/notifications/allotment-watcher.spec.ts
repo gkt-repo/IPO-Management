@@ -337,4 +337,203 @@ describe('AllotmentWatcherService', () => {
     expect(h.deliveries[0].title).toBe('Acme Ltd — Not Allotted');
     expect(h.deliveries[0].body).toBe('No shares allotted for Self, PAN #2.');
   });
+
+  it('runs discovery for UNKNOWN registrar IPOs and proceeds once resolved', async () => {
+    const ipoRow: any = {
+      id: 'ipo-unknown',
+      name: 'Mystery IPO',
+      registrar: 'UNKNOWN',
+      externalId: null,
+      isActive: true,
+      openDate: new Date('2026-10-26'),
+      closeDate: new Date('2026-10-28'),
+      allotmentDate: new Date('2026-10-29'),
+      listingDate: new Date('2026-11-02'),
+      listingPrice: null,
+      issueType: 'MAINBOARD',
+      createdAt: new Date('2026-10-26T00:00:00Z'),
+    };
+    const h = makeHarness({
+      ipo: ipoRow,
+      checks: [
+        {
+          savedPanId: 'pan-1',
+          ipoId: ipoRow.id,
+          hasApplied: true,
+          status: AllotmentStatus.PENDING,
+          allottedQuantity: null,
+          latestAttemptStatus: AllotmentStatus.PENDING,
+          errorCode: null,
+          consecutiveNotAllotted: 0,
+          lastAutoCheckedAt: null,
+          notifiedOutcome: null,
+          notifiedAt: null,
+          savedPan: { id: 'pan-1', userId: 'u1' },
+        },
+      ],
+    });
+    h.ipoService.syncDynamicCataloguesIfDue.mockImplementation(async () => {
+      ipoRow.registrar = 'KFINTECH';
+      ipoRow.externalId = '777888';
+    });
+
+    await h.watcher.executeCycle(new Date('2026-10-29T12:00:00Z'));
+    expect(h.ipoService.syncDynamicCataloguesIfDue).toHaveBeenCalledTimes(1);
+    expect(h.peekService.checkAllotment).toHaveBeenCalledTimes(1);
+    expect(h.deliveries).toHaveLength(1);
+    expect(h.deliveries[0].title).toBe('Mystery IPO — Allotted');
+  });
+
+  it('re-checks NO_RECORD_FOUND after 2h and sends a correction alert if later ALLOTTED', async () => {
+    let callNum = 0;
+    const h = makeHarness({
+      checks: [
+        {
+          savedPanId: 'pan-1',
+          ipoId: 'ipo-1',
+          hasApplied: true,
+          status: AllotmentStatus.NOT_ALLOTTED,
+          allottedQuantity: 0,
+          latestAttemptStatus: AllotmentStatus.NOT_ALLOTTED,
+          errorCode: 'NO_RECORD_FOUND',
+          consecutiveNotAllotted: 2,
+          lastAutoCheckedAt: new Date('2026-10-29T12:30:00Z'),
+          notifiedOutcome: 'NOT_ALLOTTED',
+          notifiedAt: new Date('2026-10-29T12:30:00Z'),
+          savedPan: { id: 'pan-1', userId: 'u1' },
+        },
+      ],
+      peekResult: async () => {
+        callNum++;
+        return {
+          status: AllotmentStatus.ALLOTTED,
+          sharesAllotted: 15,
+          message: 'Allotted!',
+          source: 'PEEK_KFINTECH',
+        };
+      },
+    });
+    // Override mock findMany to mirror the Prisma OR filter for NO_RECORD_FOUND safety re-checks.
+    (h.watcher as any).prisma.allotmentCheck.findMany = jest.fn(async () => h.checks);
+
+    // 1h later -> still inside 2h safety recheck cooldown
+    await h.watcher.executeCycle(new Date('2026-10-29T13:30:00Z'));
+    expect(callNum).toBe(0);
+
+    // 2h later (with jitter slack) -> re-checks and sends correction notification
+    await h.watcher.executeCycle(new Date('2026-10-29T14:29:30Z'));
+    expect(callNum).toBe(1);
+    expect(h.deliveries).toHaveLength(1);
+    expect(h.deliveries[0].title).toBe('Acme Ltd — Allotment Updated');
+    expect(h.deliveries[0].body).toContain('Good news!');
+  });
+
+  it('tolerates timer jitter so a 29m30s peak tick still runs', async () => {
+    const h = makeHarness({
+      checks: [
+        {
+          savedPanId: 'pan-1',
+          ipoId: 'ipo-1',
+          hasApplied: true,
+          status: AllotmentStatus.PENDING,
+          allottedQuantity: null,
+          latestAttemptStatus: AllotmentStatus.PENDING,
+          errorCode: null,
+          consecutiveNotAllotted: 0,
+          lastAutoCheckedAt: new Date('2026-10-29T11:30:00Z'),
+          notifiedOutcome: null,
+          notifiedAt: null,
+          savedPan: { id: 'pan-1', userId: 'u1' },
+        },
+      ],
+    });
+    await h.watcher.executeCycle(new Date('2026-10-29T11:59:30Z'));
+    expect(h.peekService.checkAllotment).toHaveBeenCalledTimes(1);
+  });
+
+  it('watches recent NO_SCHEDULE IPOs when numeric registrar clientId is known', async () => {
+    const h = makeHarness({
+      ipo: {
+        id: 'ipo-nosched',
+        name: 'Direct IPO',
+        registrar: 'MUFG_INTIME',
+        externalId: '555666',
+        isActive: true,
+        openDate: null,
+        closeDate: null,
+        allotmentDate: null,
+        listingDate: null,
+        listingPrice: null,
+        issueType: 'MAINBOARD',
+        createdAt: new Date('2026-10-29T10:00:00Z'),
+      },
+      checks: [
+        {
+          savedPanId: 'pan-1',
+          ipoId: 'ipo-nosched',
+          hasApplied: true,
+          status: AllotmentStatus.PENDING,
+          allottedQuantity: null,
+          latestAttemptStatus: AllotmentStatus.PENDING,
+          errorCode: null,
+          consecutiveNotAllotted: 0,
+          lastAutoCheckedAt: null,
+          notifiedOutcome: null,
+          notifiedAt: null,
+          savedPan: { id: 'pan-1', userId: 'u1' },
+        },
+      ],
+    });
+    await h.watcher.executeCycle(new Date('2026-10-29T12:00:00Z'));
+    expect(h.peekService.checkAllotment).toHaveBeenCalledTimes(1);
+    expect(h.deliveries).toHaveLength(1);
+  });
+});
+
+describe('NotificationService.retryFailedDeliveries', () => {
+  it('retries only the failed channel without duplicating an already SENT channel', async () => {
+    const { NotificationService } = await import('./notification.service');
+    const updated: any[] = [];
+    const prisma: any = {
+      notification: {
+        findMany: jest.fn(async () => [
+          {
+            id: 'n-retry',
+            userId: 'u1',
+            title: 'Acme — Allotted',
+            body: 'Self: 15 shares allotted.',
+            data: { ipoId: 'ipo-1', route: '/ipo/ipo-1' },
+            pushStatus: 'SENT',
+            emailStatus: 'FAILED',
+            ipo: { name: 'Acme' },
+          },
+        ]),
+        update: jest.fn(async ({ data }: any) => { updated.push(data); }),
+      },
+      user: {
+        findUnique: jest.fn(async () => ({
+          email: 'user@example.com',
+          fullName: 'User',
+          pushNotificationsEnabled: true,
+          emailNotificationsEnabled: true,
+        })),
+      },
+      deviceToken: { findMany: jest.fn(async () => [{ token: 't1' }]) },
+    };
+    const pushService: any = {
+      isConfigured: () => true,
+      sendToTokens: jest.fn(async () => ({ sentCount: 1, failedCount: 0, invalidTokens: [] })),
+    };
+    const emailService: any = {
+      isConfigured: () => true,
+      sendAllotmentNotification: jest.fn(async () => undefined),
+    };
+
+    const svc = new NotificationService(prisma, pushService, emailService);
+    await svc.retryFailedDeliveries(new Date('2026-10-29T13:00:00Z'));
+
+    expect(pushService.sendToTokens).not.toHaveBeenCalled();
+    expect(emailService.sendAllotmentNotification).toHaveBeenCalledTimes(1);
+    expect(updated[0]).toMatchObject({ pushStatus: 'SENT', emailStatus: 'SENT' });
+  });
 });

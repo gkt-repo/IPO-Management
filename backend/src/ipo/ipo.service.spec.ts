@@ -181,7 +181,13 @@ describe('IPO listing filters, legacy data repair, and multi-PAN aggregation', (
     const res = await service.toggleApplied('ipo-1', 'user', { selectedPanIds: [] });
     expect(prisma.allotmentCheck.update).toHaveBeenCalledWith({
       where: { savedPanId_ipoId: { savedPanId: 'pan-2', ipoId: 'ipo-1' } },
-      data: { hasApplied: false, status: AllotmentStatus.PENDING },
+      data: {
+        hasApplied: false,
+        status: AllotmentStatus.PENDING,
+        consecutiveNotAllotted: 0,
+        notifiedOutcome: null,
+        notifiedAt: null,
+      },
     });
     expect(prisma.allotmentCheck.update).toHaveBeenCalledTimes(1);
     expect(res.appliedPanCount).toBe(1);

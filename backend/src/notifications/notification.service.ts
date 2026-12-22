@@ -302,6 +302,7 @@ export class NotificationService {
 
   /**
    * Deliver an already-persisted Notification over FCM push and/or email.
+   * Preserves channels already marked SENT so retries never double-send.
    * Call outside DB advisory locks so slow network requests never block users.
    */
   async deliverNotification(
@@ -312,6 +313,10 @@ export class NotificationService {
       body: string;
       ipoName?: string;
       data?: Record<string, string>;
+    },
+    existing?: {
+      pushStatus?: NotificationDeliveryStatus;
+      emailStatus?: NotificationDeliveryStatus;
     },
   ): Promise<{ pushStatus: NotificationDeliveryStatus; emailStatus: NotificationDeliveryStatus }> {
     const user = await this.prisma.user.findUnique({
@@ -330,8 +335,15 @@ export class NotificationService {
       };
     }
 
-    let pushStatus: NotificationDeliveryStatus = NotificationDeliveryStatus.SKIPPED;
-    if (user.pushNotificationsEnabled && this.pushService.isConfigured()) {
+    let pushStatus: NotificationDeliveryStatus =
+      existing?.pushStatus === NotificationDeliveryStatus.SENT
+        ? NotificationDeliveryStatus.SENT
+        : NotificationDeliveryStatus.SKIPPED;
+    if (
+      pushStatus !== NotificationDeliveryStatus.SENT &&
+      user.pushNotificationsEnabled &&
+      this.pushService.isConfigured()
+    ) {
       const devices = await this.prisma.deviceToken.findMany({
         where: { userId: params.userId, isActive: true },
         select: { token: true },
@@ -359,8 +371,15 @@ export class NotificationService {
       }
     }
 
-    let emailStatus: NotificationDeliveryStatus = NotificationDeliveryStatus.SKIPPED;
-    if (user.emailNotificationsEnabled && this.emailService.isConfigured()) {
+    let emailStatus: NotificationDeliveryStatus =
+      existing?.emailStatus === NotificationDeliveryStatus.SENT
+        ? NotificationDeliveryStatus.SENT
+        : NotificationDeliveryStatus.SKIPPED;
+    if (
+      emailStatus !== NotificationDeliveryStatus.SENT &&
+      user.emailNotificationsEnabled &&
+      this.emailService.isConfigured()
+    ) {
       try {
         await this.emailService.sendAllotmentNotification({
           toEmail: user.email,
@@ -377,49 +396,74 @@ export class NotificationService {
 
     await this.prisma.notification.update({
       where: { id: notificationId },
-      data: { pushStatus, emailStatus },
+      data: {
+        pushStatus,
+        emailStatus,
+        deliveryAttempts: { increment: 1 },
+        lastDeliveryAttemptAt: new Date(),
+      },
     });
 
     return { pushStatus, emailStatus };
   }
 
-  async sendTestNotification(userId: string) {
-    const title = 'IPO Allotment Tracker — Test Alert';
-    const body = 'Notifications are active. You will be alerted as soon as an applied IPO allotment is published.';
-    const dedupeKey = `test:${userId}:${Date.now()}:${crypto.randomBytes(4).toString('hex')}`;
-    const record = await this.createRecord({
-      userId,
-      dedupeKey,
-      type: NotificationType.TEST,
-      title,
-      body,
-      data: { route: '/notifications' },
+  /**
+   * Retry recent notifications whose push or email delivery ended PENDING or FAILED
+   * (e.g. crash between DB commit and FCM send, or transient FCM/SMTP outage).
+   */
+  async retryFailedDeliveries(now = new Date()): Promise<void> {
+    const windowStart = new Date(now.getTime() - 24 * 3_600_000);
+    const retryBefore = new Date(now.getTime() - 10 * 60_000);
+    const pending = await this.prisma.notification.findMany({
+      where: {
+        createdAt: { gte: windowStart },
+        deliveryAttempts: { lt: 5 },
+        OR: [
+          { pushStatus: { in: [NotificationDeliveryStatus.PENDING, NotificationDeliveryStatus.FAILED] } },
+          { emailStatus: { in: [NotificationDeliveryStatus.PENDING, NotificationDeliveryStatus.FAILED] } },
+        ],
+        AND: [
+          {
+            OR: [
+              { lastDeliveryAttemptAt: null },
+              { lastDeliveryAttemptAt: { lte: retryBefore } },
+            ],
+          },
+        ],
+      },
+      include: { ipo: { select: { name: true } } },
+      take: 25,
     });
-    if (!record) {
-      return { success: false, pushStatus: NotificationDeliveryStatus.SKIPPED, emailStatus: NotificationDeliveryStatus.SKIPPED };
+
+    for (const item of pending) {
+      const dataObj =
+        item.data && typeof item.data === 'object' && !Array.isArray(item.data)
+          ? Object.fromEntries(
+              Object.entries(item.data as Record<string, unknown>).map(([k, v]) => [k, String(v)]),
+            )
+          : undefined;
+      await this.deliverNotification(
+        item.id,
+        {
+          userId: item.userId,
+          title: item.title,
+          body: item.body,
+          ipoName: item.ipo?.name,
+          data: dataObj,
+        },
+        {
+          pushStatus: item.pushStatus,
+          emailStatus: item.emailStatus,
+        },
+      );
     }
-    const delivery = await this.deliverNotification(record.id, {
-      userId,
-      title,
-      body,
-      data: { route: '/notifications' },
-    });
-    return {
-      success: true,
-      notificationId: record.id,
-      ...delivery,
-      pushConfigured: this.pushService.isConfigured(),
-      emailConfigured: this.emailService.isConfigured(),
-    };
   }
 
   /**
-   * Helper for manual refresh flows: if a user's check that was previously
-   * notified as NOT_ALLOTTED later flips to ALLOTTED, queue and send a
-   * one-time correction notification. Checks that were never notified before
-   * are marked as notified only when already viewed via manual refresh? No —
-   * we still mark newly ALLOTTED checks as notified so the background watcher
-   * does not redundantly buzz the user later.
+   * Helper for app-open/manual refresh flows: ensures newly ALLOTTED checks
+   * always create an inbox & push notification (never silently dropped by a
+   * simultaneous app-open refresh), and marks prior NOT_ALLOTTED notifications
+   * as corrections.
    */
   async markManualAllottedNotified(
     userId: string,
@@ -441,8 +485,6 @@ export class NotificationService {
       data: { notifiedOutcome: 'ALLOTTED', notifiedAt: new Date() },
     });
 
-    if (!wasNotAllotted) return null;
-
     const [ipo, pans] = await Promise.all([
       tx.iPO.findUnique({ where: { id: ipoId }, select: { name: true } }),
       tx.savedPan.findMany({
@@ -458,7 +500,7 @@ export class NotificationService {
       displayLabel: label,
       status: 'ALLOTTED',
       allottedQuantity,
-      isCorrection: true,
+      isCorrection: wasNotAllotted,
     };
     const ipoName = ipo?.name ?? 'IPO';
     const content = buildAllotmentNotificationContent(ipoName, [entry]);

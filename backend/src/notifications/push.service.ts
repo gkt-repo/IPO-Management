@@ -117,7 +117,9 @@ export class PushService {
               channelId: ANDROID_NOTIFICATION_CHANNEL_ID,
               priority: 'high',
               defaultSound: true,
-              tag: payload.data?.ipoId ? `ipo_${payload.data.ipoId}` : undefined,
+              tag: payload.data?.notificationId
+                ? `notif_${payload.data.notificationId}`
+                : undefined,
             },
           },
         });
@@ -129,6 +131,8 @@ export class PushService {
             const code = resp.error?.code;
             if (code && INVALID_TOKEN_CODES.has(code)) {
               invalidTokens.push(chunk[idx]);
+            } else {
+              this.logger.warn(`FCM message failed (${code ?? 'UNKNOWN_ERROR'})`);
             }
           }
         });

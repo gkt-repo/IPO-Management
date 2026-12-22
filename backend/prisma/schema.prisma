@@ -263,12 +263,15 @@ model Notification {
   title       String
   body        String
   data        Json?
-  readAt      DateTime?
-  pushStatus  NotificationDeliveryStatus @default(PENDING)
-  emailStatus NotificationDeliveryStatus @default(PENDING)
-  createdAt   DateTime                   @default(now())
+  readAt                DateTime?
+  pushStatus            NotificationDeliveryStatus @default(PENDING)
+  emailStatus           NotificationDeliveryStatus @default(PENDING)
+  deliveryAttempts      Int                        @default(0)
+  lastDeliveryAttemptAt DateTime?
+  createdAt             DateTime                   @default(now())
 
   @@index([userId, createdAt])
   @@index([userId, readAt])
+  @@index([pushStatus, createdAt])
   @@map("notifications")
 }

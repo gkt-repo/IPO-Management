@@ -184,40 +184,6 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                           .updatePreferences(emailNotificationsEnabled: value);
                     },
             ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: notifState.isSendingTest
-                    ? null
-                    : () async {
-                        final res = await ref
-                            .read(notificationProvider.notifier)
-                            .sendTestNotification();
-                        if (!mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(res.message),
-                            backgroundColor: res.success
-                                ? AppColors.success
-                                : AppColors.error,
-                          ),
-                        );
-                      },
-                icon: notifState.isSendingTest
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.send_outlined, size: 17),
-                label: Text(
-                  notifState.isSendingTest
-                      ? 'Sending...'
-                      : 'Send Test Notification',
-                ),
-              ),
-            ),
           ],
         ),
       ),

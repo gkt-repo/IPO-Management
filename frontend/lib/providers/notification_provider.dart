@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/api/api_client.dart';
 import '../core/constants/api_constants.dart';
@@ -10,7 +9,6 @@ class NotificationState {
   final int unreadCount;
   final bool isLoading;
   final bool isSavingPreferences;
-  final bool isSendingTest;
   final String? errorMessage;
   final NotificationPreferencesModel preferences;
 
@@ -19,7 +17,6 @@ class NotificationState {
     this.unreadCount = 0,
     this.isLoading = false,
     this.isSavingPreferences = false,
-    this.isSendingTest = false,
     this.errorMessage,
     this.preferences = const NotificationPreferencesModel(),
   });
@@ -29,7 +26,6 @@ class NotificationState {
     int? unreadCount,
     bool? isLoading,
     bool? isSavingPreferences,
-    bool? isSendingTest,
     String? errorMessage,
     bool clearError = false,
     NotificationPreferencesModel? preferences,
@@ -39,7 +35,6 @@ class NotificationState {
       unreadCount: unreadCount ?? this.unreadCount,
       isLoading: isLoading ?? this.isLoading,
       isSavingPreferences: isSavingPreferences ?? this.isSavingPreferences,
-      isSendingTest: isSendingTest ?? this.isSendingTest,
       errorMessage: clearError ? null : errorMessage ?? this.errorMessage,
       preferences: preferences ?? this.preferences,
     );
@@ -192,58 +187,6 @@ class NotificationNotifier extends Notifier<NotificationState> {
       if (!_isCurrent(session)) return false;
       state = state.copyWith(isSavingPreferences: false);
       return false;
-    }
-  }
-
-  Future<({bool success, String message})> sendTestNotification() async {
-    final session = ref.read(accountSessionProvider);
-    if (session.userId == null) {
-      return (success: false, message: 'Sign in required.');
-    }
-    state = state.copyWith(isSendingTest: true);
-    try {
-      final res = await _apiClient.dio.post(ApiConstants.notificationTest);
-      if (!_isCurrent(session)) {
-        return (success: false, message: 'Session changed.');
-      }
-      state = state.copyWith(isSendingTest: false);
-      final pushStatus = res.data['pushStatus'] as String? ?? 'SKIPPED';
-      final emailStatus = res.data['emailStatus'] as String? ?? 'SKIPPED';
-      final pushConfigured = res.data['pushConfigured'] as bool? ?? false;
-      unawaited(fetchNotifications(silent: true));
-
-      if (pushStatus == 'SENT' && emailStatus == 'SENT') {
-        return (
-          success: true,
-          message: 'Test push and email notifications sent!',
-        );
-      }
-      if (pushStatus == 'SENT') {
-        return (success: true, message: 'Test push notification sent!');
-      }
-      if (emailStatus == 'SENT') {
-        return (
-          success: true,
-          message: 'Test email sent (push not active on this device yet).',
-        );
-      }
-      if (!pushConfigured) {
-        return (
-          success: true,
-          message:
-              'Saved to inbox. Push delivery activates once Firebase Admin key is set on the backend.',
-        );
-      }
-      return (
-        success: true,
-        message: 'Saved to inbox. Enable notifications on Android to receive push alerts.',
-      );
-    } catch (_) {
-      if (!_isCurrent(session)) {
-        return (success: false, message: 'Session changed.');
-      }
-      state = state.copyWith(isSendingTest: false);
-      return (success: false, message: 'Failed to send test notification.');
     }
   }
 }

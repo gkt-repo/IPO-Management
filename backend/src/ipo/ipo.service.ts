@@ -55,12 +55,13 @@ export class IpoService implements OnModuleInit {
 
     // Start schedule refresh independently of registrar availability. Identity
     // discovery follows it to avoid duplicate records; then sync listed prices.
+    // Always start the allotment watcher even if an initial external sync fails.
     this.catalogueService.start()
       .then(() => this.syncDynamicCataloguesIfDue(true))
       .then(() => this.marketPriceService.start())
       .then(() => this.gmpService.start())
-      .then(() => this.allotmentWatcherService?.start())
-      .catch((err) => this.logger.warn(`Initial catalogue sync: ${err.message}`));
+      .catch((err) => this.logger.warn(`Initial catalogue sync: ${err.message}`))
+      .finally(() => this.allotmentWatcherService?.start());
   }
 
   getCatalogueStatus() { return this.catalogueService.getStatus(); }
@@ -150,7 +151,8 @@ export class IpoService implements OnModuleInit {
 
       try {
         const match = existing.find((ipo) =>
-          ipo.externalId === item.externalId || companyKey(ipo.name) === companyKey(item.name),
+          (ipo.registrar === item.registrar && ipo.externalId === item.externalId) ||
+          companyKey(ipo.name) === companyKey(item.name),
         );
         const identity = {
           externalId: item.externalId,
@@ -501,13 +503,13 @@ export class IpoService implements OnModuleInit {
 
     if (existingCheck) {
       const shouldReset =
-        wantApplied && existingCheck.status === AllotmentStatus.NOT_ALLOTTED;
+        !wantApplied || existingCheck.status === AllotmentStatus.NOT_ALLOTTED;
       await tx.allotmentCheck.update({
         where: { savedPanId_ipoId: { savedPanId, ipoId } },
         data: {
           hasApplied: wantApplied,
           status: wantApplied
-            ? (shouldReset ? AllotmentStatus.PENDING : existingCheck.status)
+            ? (existingCheck.status === AllotmentStatus.NOT_ALLOTTED ? AllotmentStatus.PENDING : existingCheck.status)
             : AllotmentStatus.PENDING,
           ...(shouldReset
             ? {

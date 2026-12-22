@@ -69,9 +69,4 @@ export class NotificationController {
   ) {
     return this.notificationService.updatePreferences(user.id, dto);
   }
-
-  @Post('test')
-  sendTest(@CurrentUser() user: { id: string }) {
-    return this.notificationService.sendTestNotification(user.id);
-  }
 }

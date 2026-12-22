@@ -29,8 +29,10 @@ class NotificationService {
       FlutterLocalNotificationsPlugin();
   final ApiClient _apiClient = ApiClient();
 
-  bool _initialized = false;
+  Future<void>? _initFuture;
   bool _firebaseReady = false;
+  bool _canNavigate = false;
+  String? _pendingRoute;
   String? _lastSyncedToken;
   void Function(String route)? _onNavigate;
   void Function()? _onNotificationReceived;
@@ -46,14 +48,17 @@ class NotificationService {
   Future<void> initialize({
     void Function(String route)? onNavigate,
     void Function()? onNotificationReceived,
-  }) async {
+  }) {
     _onNavigate = onNavigate ?? _onNavigate;
     _onNotificationReceived =
         onNotificationReceived ?? _onNotificationReceived;
 
-    if (!isSupported || _initialized) return;
-    _initialized = true;
+    if (!isSupported) return Future.value();
+    _initFuture ??= _performInitialize();
+    return _initFuture!;
+  }
 
+  Future<void> _performInitialize() async {
     try {
       await Firebase.initializeApp();
       _firebaseReady = true;
@@ -71,16 +76,7 @@ class NotificationService {
         onDidReceiveNotificationResponse: (response) {
           final payload = response.payload;
           if (payload == null || payload.isEmpty) return;
-          try {
-            final data = jsonDecode(payload);
-            if (data is Map<String, dynamic>) {
-              _handleRouteData(data);
-            }
-          } catch (_) {
-            if (payload.startsWith('/')) {
-              _onNavigate?.call(payload);
-            }
-          }
+          _dispatchPayload(payload);
         },
       );
 
@@ -115,17 +111,41 @@ class NotificationService {
         unawaited(_registerToken(token));
       });
 
+      // Handle cold-start tap from FCM system notification.
       final initialMessage = await FirebaseMessaging.instance
           .getInitialMessage();
       if (initialMessage != null) {
-        // Delay slightly so GoRouter finishes initial redirect resolution.
-        Future.delayed(
-          const Duration(milliseconds: 300),
-          () => _handleRouteData(initialMessage.data),
-        );
+        _handleRouteData(initialMessage.data);
       }
+
+      // Handle cold-start tap from a foreground/local notification.
+      final launchDetails = await _localNotifications
+          .getNotificationAppLaunchDetails();
+      final launchPayload = launchDetails?.notificationResponse?.payload;
+      if (launchDetails?.didNotificationLaunchApp == true &&
+          launchPayload != null &&
+          launchPayload.isNotEmpty) {
+        _dispatchPayload(launchPayload);
+      }
+
+      // Always sync current token on cold launch once Firebase finishes initializing.
+      unawaited(syncTokenWithBackend());
     } catch (e) {
       debugPrint('Notification setup error: $e');
+    }
+  }
+
+  Future<void> _ensureInitialized() async {
+    final future = _initFuture;
+    if (future != null) {
+      await future;
+    }
+  }
+
+  void setNavigationReady(bool ready) {
+    _canNavigate = ready;
+    if (ready) {
+      flushPendingRoute();
     }
   }
 
@@ -137,17 +157,55 @@ class NotificationService {
     if (onNotificationReceived != null) {
       _onNotificationReceived = onNotificationReceived;
     }
+    if (_canNavigate) {
+      flushPendingRoute();
+    }
+  }
+
+  void flushPendingRoute() {
+    final route = _pendingRoute;
+    final navigator = _onNavigate;
+    if (route == null || navigator == null || !_canNavigate) return;
+    _pendingRoute = null;
+    navigator(route);
+  }
+
+  void clearPendingRoute() {
+    _pendingRoute = null;
+  }
+
+  void _dispatchPayload(String payload) {
+    try {
+      final data = jsonDecode(payload);
+      if (data is Map<String, dynamic>) {
+        _handleRouteData(data);
+        return;
+      }
+    } catch (_) {
+      // Fall through to raw route check.
+    }
+    if (payload.startsWith('/')) {
+      _enqueueOrNavigate(payload);
+    }
   }
 
   void _handleRouteData(Map<String, dynamic> data) {
     final route = data['route'];
     if (route is String && route.startsWith('/')) {
-      _onNavigate?.call(route);
+      _enqueueOrNavigate(route);
       return;
     }
     final ipoId = data['ipoId'];
     if (ipoId is String && ipoId.isNotEmpty) {
-      _onNavigate?.call('/ipo/$ipoId');
+      _enqueueOrNavigate('/ipo/$ipoId');
+    }
+  }
+
+  void _enqueueOrNavigate(String route) {
+    if (_canNavigate && _onNavigate != null) {
+      _onNavigate!(route);
+    } else {
+      _pendingRoute = route;
     }
   }
 
@@ -176,7 +234,9 @@ class NotificationService {
   }
 
   Future<bool> isPermissionGranted() async {
-    if (!isSupported || !_firebaseReady) return false;
+    if (!isSupported) return false;
+    await _ensureInitialized();
+    if (!_firebaseReady) return false;
     try {
       final settings = await FirebaseMessaging.instance
           .getNotificationSettings();
@@ -188,7 +248,9 @@ class NotificationService {
   }
 
   Future<bool> requestPermissionAndSync() async {
-    if (!isSupported || !_firebaseReady) return false;
+    if (!isSupported) return false;
+    await _ensureInitialized();
+    if (!_firebaseReady) return false;
     try {
       final settings = await FirebaseMessaging.instance.requestPermission(
         alert: true,
@@ -209,7 +271,9 @@ class NotificationService {
   }
 
   Future<void> syncTokenWithBackend() async {
-    if (!isSupported || !_firebaseReady) return;
+    if (!isSupported) return;
+    await _ensureInitialized();
+    if (!_firebaseReady) return;
     final authToken = await _apiClient.getToken();
     if (authToken == null || authToken.isEmpty) return;
     try {
@@ -238,7 +302,15 @@ class NotificationService {
   }
 
   Future<void> unregisterTokenFromBackend() async {
-    if (!isSupported || !_firebaseReady) return;
+    clearPendingRoute();
+    if (!isSupported) return;
+    await _ensureInitialized();
+    if (!_firebaseReady) return;
+    final authToken = await _apiClient.getToken();
+    if (authToken == null || authToken.isEmpty) {
+      _lastSyncedToken = null;
+      return;
+    }
     try {
       final token =
           // ignore: deprecated_member_use
