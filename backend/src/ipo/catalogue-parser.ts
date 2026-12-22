@@ -28,6 +28,22 @@ export interface SubscriptionSnapshot {
   final?: boolean;
 }
 
+export type FinancialMetricKey = 'revenue' | 'profit' | 'totalAssets';
+
+export interface YearlyFinancial {
+  year: string;
+  revenue: number | null;
+  profit: number | null;
+  totalAssets: number | null;
+}
+
+export interface CompanyFinancials {
+  source: 'GROWW';
+  unit: 'CR';
+  years: YearlyFinancial[];
+  checkedAt: string;
+}
+
 export interface CatalogueIssue {
   name: string;
   exchangeSymbol: string;
@@ -47,7 +63,9 @@ export interface CatalogueIssue {
   exchangeVerified?: boolean;
   detailsCheckedAt?: string;
   issueSizeChecked?: boolean;
+  financialsChecked?: boolean;
   subscription?: SubscriptionSnapshot;
+  financials?: CompanyFinancials;
 }
 
 export function companyKey(name: string): string {
@@ -321,10 +339,85 @@ export function parseGrowwSubscription(data: any, now = new Date()): Subscriptio
   };
 }
 
+function finiteNumber(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : undefined;
+  }
+  if (typeof value === 'string') {
+    const cleaned = value.trim().replace(/,/g, '');
+    if (!cleaned) return undefined;
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? n : undefined;
+  }
+  return undefined;
+}
+
+function mapGrowwFinancialMetric(title: unknown): FinancialMetricKey | null {
+  if (typeof title !== 'string') return null;
+  const normalized = title.trim().toLowerCase();
+  if (normalized === 'revenue' || normalized === 'total revenue') return 'revenue';
+  if (
+    normalized === 'profit' ||
+    normalized === 'profit after tax' ||
+    normalized === 'net profit' ||
+    normalized === 'pat'
+  ) {
+    return 'profit';
+  }
+  if (normalized === 'total assets' || normalized === 'assets') return 'totalAssets';
+  return null;
+}
+
+export function parseGrowwFinancials(data: any, now = new Date()): CompanyFinancials | undefined {
+  const rows = data?.financials;
+  if (!Array.isArray(rows)) return undefined;
+
+  const byYear = new Map<string, YearlyFinancial>();
+  let hasNonZero = false;
+
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const metric = mapGrowwFinancialMetric(row.title);
+    if (!metric) continue;
+    const yearly = row.yearly;
+    if (!yearly || typeof yearly !== 'object' || Array.isArray(yearly)) continue;
+
+    for (const [rawYear, rawValue] of Object.entries(yearly)) {
+      const year = rawYear.trim();
+      if (!/^\d{4}$/.test(year)) continue;
+      const yearNum = Number(year);
+      if (yearNum < 2000 || yearNum > 2100) continue;
+      const value = finiteNumber(rawValue);
+      if (value === undefined) continue;
+
+      if (value !== 0) hasNonZero = true;
+      const existing = byYear.get(year) ?? {
+        year,
+        revenue: null,
+        profit: null,
+        totalAssets: null,
+      };
+      existing[metric] = value;
+      byYear.set(year, existing);
+    }
+  }
+
+  if (!byYear.size || !hasNonZero) return undefined;
+
+  const years = [...byYear.values()].sort((a, b) => Number(a.year) - Number(b.year));
+  return {
+    source: 'GROWW',
+    unit: 'CR',
+    years,
+    checkedAt: now.toISOString(),
+  };
+}
+
 export function enrichGroww(issue: CatalogueIssue, html: string, now = new Date()): CatalogueIssue {
   const data = nextPageProps(html).ipoData;
   if (!data || data.symbol !== issue.exchangeSymbol) throw new Error('IPO detail identity mismatch');
   const subscription = parseGrowwSubscription(data, now);
+  const financials = parseGrowwFinancials(data, now);
   // Schedule remains authoritative from the exchange when available.
   return {
     ...issue,
@@ -338,7 +431,9 @@ export function enrichGroww(issue: CatalogueIssue, html: string, now = new Date(
     ...registrarFromUrl(data.rtaLink),
     detailsCheckedAt: now.toISOString(),
     issueSizeChecked: true,
+    financialsChecked: true,
     ...(subscription ? { subscription } : {}),
+    ...(financials ? { financials } : {}),
   };
 }
 

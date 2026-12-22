@@ -72,7 +72,7 @@ class IpoCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Header: Avatar + Title + Registrar + Board pill
+                  // Header: Avatar + Title + Registrar + GMP badge
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -97,8 +97,13 @@ class IpoCard extends StatelessWidget {
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                BoardBadge(issueType: ipo.issueType),
+                                if (showGmpBadge) ...[
+                                  const SizedBox(width: 8),
+                                  _GmpBadge(
+                                    gmpPrice: ipo.gmpPrice,
+                                    gmpPercent: ipo.gmpPercent!,
+                                  ),
+                                ],
                               ],
                             ),
                             const SizedBox(height: 3),
@@ -223,8 +228,8 @@ class IpoCard extends StatelessWidget {
                   // Profit breakdown card when allotted
                   if (isAllotted) _buildAllotmentProfitBox(ipo, palette),
 
-                  // Bottom row: Apply action (left) + Subscription/GMP badges (right)
-                  if (showApplyButton || showGmpBadge || showSubBadge) ...[
+                  // Bottom row: Apply action (left) + Subscription badge (right)
+                  if (showApplyButton || showSubBadge) ...[
                     const SizedBox(height: 8),
                     const Divider(height: 1),
                     const SizedBox(height: 7),
@@ -248,21 +253,8 @@ class IpoCard extends StatelessWidget {
                                       : '+ I have applied'),
                             onTap: onApplyTap,
                           ),
-                        if (showSubBadge || showGmpBadge)
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              if (showSubBadge)
-                                _SubscriptionBadge(times: totalSubscription),
-                              if (showGmpBadge)
-                                _GmpBadge(
-                                  gmpPrice: ipo.gmpPrice,
-                                  gmpPercent: ipo.gmpPercent!,
-                                ),
-                            ],
-                          ),
+                        if (showSubBadge)
+                          _SubscriptionBadge(times: totalSubscription),
                       ],
                     ),
                   ],

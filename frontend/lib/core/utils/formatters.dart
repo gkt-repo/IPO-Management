@@ -64,6 +64,42 @@ String formatShareCount(num count) {
   return _inNum0.format(count.round());
 }
 
+String _trimTrailingZeros(num value, int maxDecimals) {
+  var text = value.toStringAsFixed(maxDecimals);
+  if (text.contains('.')) {
+    text = text.replaceFirst(RegExp(r'\.?0+$'), '');
+  }
+  return text;
+}
+
+/// Formats a financial figure already denominated in INR Crores.
+/// e.g. 223.19 -> "₹223.19 Cr", -1214.79 -> "-₹1,214.79 Cr",
+/// compact 1500 -> "₹1.5K", compact -6000 -> "-₹6K".
+String formatCrores(num value, {bool compact = false}) {
+  final isNeg = value < 0;
+  final absVal = value.abs();
+  final sign = isNeg ? '-' : '';
+
+  if (compact) {
+    if (absVal == 0) return '₹0';
+    if (absVal >= 100000) {
+      return '$sign₹${_trimTrailingZeros(absVal / 100000, 1)}L';
+    }
+    if (absVal >= 1000) {
+      return '$sign₹${_trimTrailingZeros(absVal / 1000, 1)}K';
+    }
+    if (absVal >= 100) {
+      return '$sign₹${absVal.round()}';
+    }
+    return '$sign₹${_trimTrailingZeros(absVal, absVal < 1 ? 2 : 1)}';
+  }
+
+  final formatted = absVal % 1 == 0
+      ? _inNum0.format(absVal.round())
+      : _inNum2.format(absVal);
+  return '$sign₹$formatted Cr';
+}
+
 String formatRegistrar(String? raw) {
   final value = (raw ?? '').trim();
   if (value.isEmpty) return 'Registrar';

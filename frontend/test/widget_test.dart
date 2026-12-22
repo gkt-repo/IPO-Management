@@ -1,6 +1,9 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ipo_tracker/core/models/ipo_model.dart';
 import 'package:ipo_tracker/providers/ipo_provider.dart';
+import 'package:ipo_tracker/providers/pan_provider.dart';
+import 'package:ipo_tracker/widgets/profit_summary_card.dart';
 
 void main() {
   test('Allotment status parser maps status strings accurately', () {
@@ -315,5 +318,114 @@ void main() {
 
     expect(state.filteredIpos.map((i) => i.name).toList(), ['Opening Soon Ltd']);
     expect(state.copyWith(selectedIssueType: 'SME').filteredIpos.map((i) => i.name).toList(), ['Opening Later SME Ltd']);
+  });
+
+  test('IpoListState separates awaiting-listing allotments from listed P&L cohort', () {
+    final listed = IpoItemModel(
+      id: 'ipo-listed',
+      name: 'Listed Ltd',
+      slug: 'listed-ltd',
+      issueType: 'MAINBOARD',
+      registrar: 'KFINTECH',
+      officialVerificationUrl: '',
+      status: AllotmentStatusEnum.allotted,
+      allottedQuantity: 20,
+      issuePrice: 100.0,
+      listingPrice: 150.0,
+    );
+    final awaiting = IpoItemModel(
+      id: 'ipo-awaiting',
+      name: 'Unlisted Ltd',
+      slug: 'unlisted-ltd',
+      issueType: 'MAINBOARD',
+      registrar: 'MUFG_INTIME',
+      officialVerificationUrl: '',
+      status: AllotmentStatusEnum.allotted,
+      allottedQuantity: 100,
+      issuePrice: 150.0,
+      listingPrice: null,
+    );
+
+    final mixed = IpoListState(isLoading: false, ipos: [listed, awaiting]);
+    expect(mixed.allottedIpos.length, 2);
+    expect(mixed.listedAllottedIpos.length, 1);
+    expect(mixed.awaitingListingIpos.length, 1);
+    expect(mixed.totalAllottedProfit, 1000.0);
+    expect(mixed.totalAllottedInvested, 2000.0);
+    expect(mixed.totalAllottedValue, 3000.0);
+    expect(mixed.totalAllottedValue - mixed.totalAllottedInvested, mixed.totalAllottedProfit);
+    expect(mixed.totalAllottedReturnPercentage, 50.0);
+    expect(mixed.listedAllottedShares, 20);
+    expect(mixed.awaitingListingShares, 100);
+    expect(mixed.awaitingListingInvested, 15000.0);
+    expect(mixed.totalAllottedShares, 120);
+
+    final awaitingOnly = IpoListState(isLoading: false, ipos: [awaiting]);
+    expect(awaitingOnly.listedAllottedIpos, isEmpty);
+    expect(awaitingOnly.totalAllottedProfit, 0.0);
+    expect(awaitingOnly.totalAllottedInvested, 0.0);
+    expect(awaitingOnly.totalAllottedValue, 0.0);
+    expect(awaitingOnly.totalAllottedReturnPercentage, isNull);
+    expect(awaitingOnly.awaitingListingInvested, 15000.0);
+  });
+
+  testWidgets('ProfitSummaryCard renders awaiting-listing and mixed states accurately', (tester) async {
+    final awaiting = IpoItemModel(
+      id: 'ipo-awaiting',
+      name: 'Unlisted Ltd',
+      slug: 'unlisted-ltd',
+      issueType: 'MAINBOARD',
+      registrar: 'MUFG_INTIME',
+      officialVerificationUrl: '',
+      status: AllotmentStatusEnum.allotted,
+      allottedQuantity: 100,
+      issuePrice: 150.0,
+      listingPrice: null,
+    );
+    final listed = IpoItemModel(
+      id: 'ipo-listed',
+      name: 'Listed Ltd',
+      slug: 'listed-ltd',
+      issueType: 'MAINBOARD',
+      registrar: 'KFINTECH',
+      officialVerificationUrl: '',
+      status: AllotmentStatusEnum.allotted,
+      allottedQuantity: 20,
+      issuePrice: 100.0,
+      listingPrice: 150.0,
+    );
+    final emptyPan = PanState(isLoading: false, pans: []);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ProfitSummaryCard(
+            ipoState: IpoListState(isLoading: false, ipos: [awaiting]),
+            panState: emptyPan,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Awaiting Listing'), findsOneWidget);
+    expect(find.text('Pending'), findsNWidgets(2));
+    expect(find.text('₹15,000'), findsOneWidget);
+    expect(find.text('+₹0'), findsNothing);
+    expect(find.byIcon(Icons.schedule_rounded), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ProfitSummaryCard(
+            ipoState: IpoListState(isLoading: false, ipos: [listed, awaiting]),
+            panState: emptyPan,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('+₹1,000'), findsOneWidget);
+    expect(find.text('+50.0%'), findsOneWidget);
+    expect(find.text('₹2,000'), findsOneWidget);
+    expect(find.text('₹3,000'), findsOneWidget);
+    expect(find.textContaining('+1 awaiting listing • ₹15,000 invested • 100 sh'), findsOneWidget);
   });
 }

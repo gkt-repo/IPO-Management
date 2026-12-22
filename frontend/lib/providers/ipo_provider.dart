@@ -230,6 +230,14 @@ class IpoListState {
     return list;
   }
 
+  /// Allotted IPOs that have complete listing P&L data (issue price, listing price, quantity)
+  List<IpoItemModel> get listedAllottedIpos =>
+      allottedIpos.where((ipo) => ipo.totalProfit != null).toList();
+
+  /// Allotted IPOs that have not listed yet
+  List<IpoItemModel> get awaitingListingIpos =>
+      allottedIpos.where((ipo) => ipo.effectiveListingPrice == null).toList();
+
   /// Total allotted applications across allotted IPOs (counts multiple PANs separately)
   int get totalAllottedApplications {
     int total = 0;
@@ -239,21 +247,28 @@ class IpoListState {
     return total;
   }
 
-  /// Total profit across all allotted IPOs based on shares allotted
+  /// Total profit across listed allotted IPOs based on shares allotted
   double get totalAllottedProfit {
     double total = 0;
-    for (final ipo in allottedIpos) {
-      if (ipo.totalProfit != null) {
-        total += ipo.totalProfit!;
-      }
+    for (final ipo in listedAllottedIpos) {
+      total += ipo.totalProfit!;
     }
     return total;
   }
 
-  /// Total investment across all allotted IPOs
+  /// Total investment across listed allotted IPOs (matches Listed Value & P&L cohort)
   double get totalAllottedInvested {
     double total = 0;
-    for (final ipo in allottedIpos) {
+    for (final ipo in listedAllottedIpos) {
+      total += ipo.totalInvested!;
+    }
+    return total;
+  }
+
+  /// Total investment locked in allotted IPOs awaiting listing
+  double get awaitingListingInvested {
+    double total = 0;
+    for (final ipo in awaitingListingIpos) {
       if (ipo.totalInvested != null) {
         total += ipo.totalInvested!;
       }
@@ -261,13 +276,33 @@ class IpoListState {
     return total;
   }
 
-  /// Total current market value across all allotted IPOs
+  /// Total shares allotted across listed allotted IPOs with P&L data
+  int get listedAllottedShares {
+    int total = 0;
+    for (final ipo in listedAllottedIpos) {
+      if (ipo.allottedQuantity != null) {
+        total += ipo.allottedQuantity!;
+      }
+    }
+    return total;
+  }
+
+  /// Total shares allotted across IPOs awaiting listing
+  int get awaitingListingShares {
+    int total = 0;
+    for (final ipo in awaitingListingIpos) {
+      if (ipo.allottedQuantity != null) {
+        total += ipo.allottedQuantity!;
+      }
+    }
+    return total;
+  }
+
+  /// Total listing value across listed allotted IPOs
   double get totalAllottedValue {
     double total = 0;
-    for (final ipo in allottedIpos) {
-      if (ipo.totalCurrentValue != null) {
-        total += ipo.totalCurrentValue!;
-      }
+    for (final ipo in listedAllottedIpos) {
+      total += ipo.totalCurrentValue!;
     }
     return total;
   }
@@ -283,7 +318,7 @@ class IpoListState {
     return total;
   }
 
-  /// Overall profit percentage across all allotted IPOs
+  /// Overall listing return percentage across listed allotted IPOs
   double? get totalAllottedReturnPercentage {
     final invested = totalAllottedInvested;
     if (invested <= 0) return null;

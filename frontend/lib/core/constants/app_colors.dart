@@ -37,24 +37,24 @@ class AppColors {
   // Top bar (always black in light & dark modes)
   static const Color topBar = Colors.black;
 
-  // Dark mode palette
-  static const Color darkBackground = Color(0xFF0B0F17);
-  static const Color darkSurface = Color(0xFF141A24);
-  static const Color darkSurfaceSubtle = Color(0xFF1C2433);
-  static const Color darkSegmentedTrack = Color(0xFF1C2433);
-  static const Color darkTextPrimary = Color(0xFFF1F5F9);
-  static const Color darkTextSecondary = Color(0xFF94A3B8);
-  static const Color darkTextTertiary = Color(0xFF64748B);
-  static const Color darkBorder = Color(0xFF263042);
-  static const Color darkBorderSubtle = Color(0xFF1E2736);
-  static const Color darkBorderStrong = Color(0xFF334155);
+  // Dark mode palette (pitch black background, neutral grey cards)
+  static const Color darkBackground = Colors.black;
+  static const Color darkSurface = Color(0xFF1E1E1E);
+  static const Color darkSurfaceSubtle = Color(0xFF262626);
+  static const Color darkSegmentedTrack = Color(0xFF2A2A2A);
+  static const Color darkTextPrimary = Color(0xFFF5F5F5);
+  static const Color darkTextSecondary = Color(0xFFA3A3A3);
+  static const Color darkTextTertiary = Color(0xFF737373);
+  static const Color darkBorder = Color(0xFF2E2E2E);
+  static const Color darkBorderSubtle = Color(0xFF242424);
+  static const Color darkBorderStrong = Color(0xFF404040);
 
   static const Color darkPrimaryFg = Color(0xFF60A5FA);
   static const Color darkAccent = Color(0xFF60A5FA);
   static const Color darkSuccess = Color(0xFF4ADE80);
   static const Color darkSuccessLight = Color(0xFF0D2B1F);
-  static const Color darkNeutral = Color(0xFFCBD5E1);
-  static const Color darkNeutralLight = Color(0xFF1E293B);
+  static const Color darkNeutral = Color(0xFFD4D4D4);
+  static const Color darkNeutralLight = Color(0xFF262626);
   static const Color darkWarning = Color(0xFFFBBF24);
   static const Color darkWarningBright = Color(0xFFF59E0B);
   static const Color darkWarningLight = Color(0xFF2D220B);
@@ -196,8 +196,8 @@ class AppPalette extends ThemeExtension<AppPalette> {
     mainboardFg: Color(0xFF93C5FD),
     mainboardBg: Color(0xFF13233F),
     upcomingBg: Color(0xFF13233F),
-    skeletonBase: Color(0xFF1E2736),
-    skeletonHighlight: Color(0xFF2A3548),
+    skeletonBase: Color(0xFF262626),
+    skeletonHighlight: Color(0xFF333333),
   );
 
   static AppPalette of(BuildContext context) {

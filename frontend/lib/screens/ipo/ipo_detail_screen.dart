@@ -9,7 +9,10 @@ import '../../core/utils/formatters.dart';
 import '../../providers/account_session_provider.dart';
 import '../../providers/ipo_provider.dart';
 import '../../providers/refresh_job_provider.dart';
+import '../../widgets/company_performance_card.dart';
 import '../../widgets/status_badges.dart';
+
+enum _DetailSection { details, application }
 
 class IpoDetailScreen extends ConsumerStatefulWidget {
   final String ipoId;
@@ -34,11 +37,44 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
   List<AllotmentHistoryItemModel> _history = [];
   String? _errorMessage;
   final Set<String> _togglingPanIds = {};
+  _DetailSection _selectedSection = _DetailSection.details;
+  late final PageController _pageController;
+  int? _animatingToPage;
+  bool _isNiiExpanded = false;
 
   @override
   void initState() {
     super.initState();
+    _pageController = PageController(initialPage: _selectedSection.index);
     _loadDetails();
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _selectSection(_DetailSection section) async {
+    if (_selectedSection != section) {
+      setState(() => _selectedSection = section);
+    }
+    final targetIndex = section.index;
+    if (!_pageController.hasClients || _animatingToPage == targetIndex) return;
+    final currentPage = _pageController.page?.round();
+    if (currentPage == targetIndex) return;
+    _animatingToPage = targetIndex;
+    try {
+      await _pageController.animateToPage(
+        targetIndex,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    } finally {
+      if (_animatingToPage == targetIndex) {
+        _animatingToPage = null;
+      }
+    }
   }
 
   Future<void> _loadDetails({bool silent = false}) async {
@@ -318,20 +354,50 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
             child: Icon(visuals.icon, size: 24, color: visuals.fg),
           ),
           const SizedBox(width: 13),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w800,
-                    color: visuals.fg,
-                    letterSpacing: -0.2,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          color: visuals.fg,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                      if (_appliedPanCount > 0 && _panChecks.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.surface,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: visuals.border.withValues(alpha: 0.7),
+                            ),
+                          ),
+                          child: Text(
+                            'Applied ($_appliedPanCount/${_panChecks.length})',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: palette.textPrimary,
+                              fontFeatures: tabularFigures,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                ),
-                const SizedBox(height: 4),
+                  const SizedBox(height: 4),
                 Text(
                   sub,
                   style: TextStyle(
@@ -350,13 +416,15 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                         color: palette.textSecondary,
                       ),
                       const SizedBox(width: 4),
-                      Text(
-                        'Checked ${DateFormat('dd MMM yyyy, hh:mm a').format(_lastCheckedAt!.toLocal())}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: palette.textSecondary,
-                          fontWeight: FontWeight.w500,
-                          fontFeatures: tabularFigures,
+                      Expanded(
+                        child: Text(
+                          'Checked ${DateFormat('dd MMM yyyy, hh:mm a').format(_lastCheckedAt!.toLocal())}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: palette.textSecondary,
+                            fontWeight: FontWeight.w500,
+                            fontFeatures: tabularFigures,
+                          ),
                         ),
                       ),
                     ],
@@ -518,13 +586,306 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
     );
   }
 
+  Widget _buildRetailSpotlight(SubscriptionCategoryModel cat) {
+    final palette = context.palette;
+    final isDark = context.isDarkMode;
+    final isSubscribed = cat.times >= 1;
+    final accent = isSubscribed
+        ? (isDark ? palette.success : AppColors.emerald)
+        : palette.accent;
+    final valueColor = isSubscribed ? palette.success : palette.accent;
+    final bg = isSubscribed
+        ? palette.successLight
+        : (isDark ? palette.mainboardBg : const Color(0xFFDBEAFE));
+    final trackBg = accent.withValues(alpha: isDark ? 0.22 : 0.16);
+    final barFraction = cat.times.isFinite ? cat.times.clamp(0.0, 1.0) : 0.0;
+    final hasShareCounts =
+        cat.sharesBid != null &&
+        cat.sharesOffered != null &&
+        cat.sharesOffered! > 0;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: accent.withValues(alpha: isDark ? 0.5 : 0.55),
+          width: 1.3,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(
+                  Icons.person_rounded,
+                  size: 14,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  cat.label,
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: palette.textPrimary,
+                    letterSpacing: -0.1,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                formatSubscriptionTimes(cat.times),
+                style: TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w800,
+                  color: valueColor,
+                  letterSpacing: -0.4,
+                  fontFeatures: tabularFigures,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 9),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: barFraction,
+              minHeight: 8,
+              backgroundColor: trackBg,
+              valueColor: AlwaysStoppedAnimation<Color>(accent),
+            ),
+          ),
+          if (hasShareCounts) ...[
+            const SizedBox(height: 6),
+            Text(
+              '${formatShareCount(cat.sharesBid!)} / ${formatShareCount(cat.sharesOffered!)} shares',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: palette.textSecondary,
+                fontFeatures: tabularFigures,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDullCategoryRow(
+    SubscriptionCategoryModel cat, {
+    bool isSubCategory = false,
+    bool showExpandChevron = false,
+    bool overrideTimesMissing = false,
+    VoidCallback? onTap,
+  }) {
+    final palette = context.palette;
+    final isDark = context.isDarkMode;
+    final barFraction = !overrideTimesMissing && cat.times.isFinite
+        ? cat.times.clamp(0.0, 1.0)
+        : 0.0;
+    final barColor = palette.textTertiary.withValues(
+      alpha: isSubCategory ? (isDark ? 0.38 : 0.5) : (isDark ? 0.5 : 0.65),
+    );
+    final trackColor = isSubCategory ? palette.borderSubtle : palette.surfaceSubtle;
+    final hasShareCounts =
+        !overrideTimesMissing &&
+        cat.sharesBid != null &&
+        cat.sharesOffered != null &&
+        cat.sharesOffered! > 0;
+    final valueText = overrideTimesMissing
+        ? 'Tap for split'
+        : formatSubscriptionTimes(cat.times);
+
+    final content = Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: isSubCategory ? 0 : 6,
+        vertical: isSubCategory ? 5 : 7,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        cat.label,
+                        style: TextStyle(
+                          fontSize: isSubCategory ? 11.8 : 12.8,
+                          fontWeight:
+                              isSubCategory ? FontWeight.w500 : FontWeight.w600,
+                          color: isSubCategory
+                              ? palette.textTertiary
+                              : palette.textSecondary,
+                        ),
+                      ),
+                    ),
+                    if (showExpandChevron) ...[
+                      const SizedBox(width: 4),
+                      AnimatedRotation(
+                        turns: _isNiiExpanded ? 0.5 : 0.0,
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOutCubic,
+                        child: Icon(
+                          Icons.expand_more_rounded,
+                          size: 18,
+                          color: palette.textTertiary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                valueText,
+                style: TextStyle(
+                  fontSize: overrideTimesMissing
+                      ? 11.5
+                      : (isSubCategory ? 12 : 13),
+                  fontWeight: FontWeight.w600,
+                  color: isSubCategory || overrideTimesMissing
+                      ? palette.textTertiary
+                      : palette.textSecondary,
+                  fontFeatures: tabularFigures,
+                ),
+              ),
+            ],
+          ),
+          if (!overrideTimesMissing) ...[
+            const SizedBox(height: 5),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: barFraction,
+                minHeight: isSubCategory ? 3.5 : 4,
+                backgroundColor: trackColor,
+                valueColor: AlwaysStoppedAnimation<Color>(barColor),
+              ),
+            ),
+          ],
+          if (hasShareCounts) ...[
+            const SizedBox(height: 3),
+            Text(
+              '${formatShareCount(cat.sharesBid!)} / ${formatShareCount(cat.sharesOffered!)} shares',
+              style: TextStyle(
+                fontSize: 10,
+                color: palette.textTertiary,
+                fontFeatures: tabularFigures,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    if (onTap == null) return content;
+
+    return Semantics(
+      button: true,
+      expanded: _isNiiExpanded,
+      label: 'NII subscription breakdown',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: content,
+        ),
+      ),
+    );
+  }
+
   Widget _buildSubscriptionCard(IpoItemModel ipo) {
     final sub = ipo.subscription;
     if (sub == null || sub.categories.isEmpty) {
       return const SizedBox.shrink();
     }
     final palette = context.palette;
-    final categories = sub.categories.where((c) => c.key != 'TOTAL').toList();
+    final visible = sub.categories.where((c) => c.key != 'TOTAL').toList();
+
+    SubscriptionCategoryModel? retailCategory;
+    SubscriptionCategoryModel? niiCategory;
+    final niiSubCategories = <SubscriptionCategoryModel>[];
+    final otherRows = <SubscriptionCategoryModel>[];
+
+    for (final cat in visible) {
+      if (cat.key == 'RETAIL') {
+        retailCategory ??= cat;
+      } else if (cat.key == 'NII') {
+        niiCategory ??= cat;
+      } else if (cat.key == 'BNII' || cat.key == 'SNII') {
+        niiSubCategories.add(cat);
+      } else {
+        otherRows.add(cat);
+      }
+    }
+
+    // If bNII/sNII exist without a combined NII row, synthesize a combined
+    // header row when mathematically exact (single sub-category or share counts).
+    bool syntheticNiiTimesMissing = false;
+    if (niiCategory == null && niiSubCategories.isNotEmpty) {
+      if (niiSubCategories.length == 1) {
+        final only = niiSubCategories.first;
+        niiCategory = SubscriptionCategoryModel(
+          key: 'NII',
+          label: 'NII',
+          times: only.times,
+          sharesOffered: only.sharesOffered,
+          sharesBid: only.sharesBid,
+        );
+      } else {
+        final allHaveShares = niiSubCategories.every(
+          (c) =>
+              c.sharesOffered != null &&
+              c.sharesOffered! > 0 &&
+              c.sharesBid != null,
+        );
+        if (allHaveShares) {
+          final totalOffered = niiSubCategories.fold<double>(
+            0,
+            (sum, c) => sum + c.sharesOffered!,
+          );
+          final totalBid = niiSubCategories.fold<double>(
+            0,
+            (sum, c) => sum + c.sharesBid!,
+          );
+          niiCategory = SubscriptionCategoryModel(
+            key: 'NII',
+            label: 'NII',
+            times: totalOffered > 0 ? totalBid / totalOffered : 0,
+            sharesOffered: totalOffered,
+            sharesBid: totalBid,
+          );
+        } else {
+          syntheticNiiTimesMissing = true;
+          niiCategory = SubscriptionCategoryModel(
+            key: 'NII',
+            label: 'NII',
+            times: 0,
+          );
+        }
+      }
+    }
+
+    final qibRows = otherRows.where((c) => c.key == 'QIB').toList();
+    final trailingOtherRows = otherRows.where((c) => c.key != 'QIB').toList();
     final total = sub.effectiveTotalTimes;
     final timestamp = sub.updatedAt ?? sub.checkedAt;
     final sourceLabel = sub.source == 'NSE' ? 'NSE (BSE+NSE)' : 'Groww';
@@ -582,15 +943,16 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: palette.infoLight,
+                    color: palette.surfaceSubtle,
                     borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: palette.borderSubtle),
                   ),
                   child: Text(
                     sourceLabel,
                     style: TextStyle(
                       fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: palette.info,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textSecondary,
                     ),
                   ),
                 ),
@@ -600,85 +962,55 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
               padding: EdgeInsets.symmetric(vertical: 12),
               child: Divider(height: 1),
             ),
-            ...categories.map((cat) {
-              final isSubCategory = cat.key == 'BNII' || cat.key == 'SNII';
-              final barFraction = cat.times.isFinite ? cat.times.clamp(0.0, 1.0) : 0.0;
-              final barColor = cat.times >= 1 ? palette.success : palette.info;
-              final hasShareCounts =
-                  cat.sharesBid != null && cat.sharesOffered != null && cat.sharesOffered! > 0;
-              return Padding(
-                padding: EdgeInsets.only(
-                  left: isSubCategory ? 14 : 0,
-                  bottom: 11,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            isSubCategory ? '↳ ${cat.label}' : cat.label,
-                            style: TextStyle(
-                              fontSize: isSubCategory ? 12.2 : 13,
-                              fontWeight: isSubCategory
-                                  ? FontWeight.w500
-                                  : FontWeight.w600,
-                              color: isSubCategory
-                                  ? palette.textSecondary
-                                  : palette.textPrimary,
+            if (retailCategory != null) _buildRetailSpotlight(retailCategory),
+            ...qibRows.map(_buildDullCategoryRow),
+            if (niiCategory != null) ...[
+              _buildDullCategoryRow(
+                niiCategory,
+                showExpandChevron: niiSubCategories.isNotEmpty,
+                overrideTimesMissing: syntheticNiiTimesMissing,
+                onTap: niiSubCategories.isNotEmpty
+                    ? () => setState(() => _isNiiExpanded = !_isNiiExpanded)
+                    : null,
+              ),
+              if (niiSubCategories.isNotEmpty)
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: _isNiiExpanded
+                      ? Container(
+                          margin: const EdgeInsets.fromLTRB(12, 2, 6, 8),
+                          padding: const EdgeInsets.fromLTRB(12, 6, 10, 6),
+                          decoration: BoxDecoration(
+                            color: palette.surfaceSubtle.withValues(
+                              alpha: context.isDarkMode ? 0.65 : 0.85,
                             ),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: palette.borderSubtle),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          formatSubscriptionTimes(cat.times),
-                          style: TextStyle(
-                            fontSize: isSubCategory ? 12.5 : 13.5,
-                            fontWeight: FontWeight.w700,
-                            color: cat.times >= 1
-                                ? palette.success
-                                : palette.textPrimary,
-                            fontFeatures: tabularFigures,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: niiSubCategories
+                                .map(
+                                  (subCat) => _buildDullCategoryRow(
+                                    subCat,
+                                    isSubCategory: true,
+                                  ),
+                                )
+                                .toList(),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 5),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: LinearProgressIndicator(
-                        value: barFraction,
-                        minHeight: isSubCategory ? 4 : 5,
-                        backgroundColor: palette.surfaceSubtle,
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          isSubCategory
-                              ? barColor.withValues(alpha: 0.7)
-                              : barColor,
-                        ),
-                      ),
-                    ),
-                    if (hasShareCounts) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        '${formatShareCount(cat.sharesBid!)} / ${formatShareCount(cat.sharesOffered!)} shares',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          color: palette.textTertiary,
-                          fontFeatures: tabularFigures,
-                        ),
-                      ),
-                    ],
-                  ],
+                        )
+                      : const SizedBox(width: double.infinity),
                 ),
-              );
-            }),
+            ],
+            ...trailingOtherRows.map(_buildDullCategoryRow),
             if (total != null) ...[
+              const SizedBox(height: 6),
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 10,
+                  vertical: 9,
                 ),
                 decoration: BoxDecoration(
                   color: palette.surfaceSubtle,
@@ -688,20 +1020,23 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'Total Subscription',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: palette.textPrimary,
+                    Expanded(
+                      child: Text(
+                        'Total Subscription',
+                        style: TextStyle(
+                          fontSize: 12.8,
+                          fontWeight: FontWeight.w600,
+                          color: palette.textSecondary,
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       formatSubscriptionTimes(total),
                       style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: total >= 1 ? palette.success : palette.info,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: palette.textSecondary,
                         fontFeatures: tabularFigures,
                       ),
                     ),
@@ -715,7 +1050,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                 '${sub.isFinal ? 'Final snapshot • ' : 'Updated '}${DateFormat('dd MMM yyyy, hh:mm a').format(inIndia(timestamp))} IST',
                 style: TextStyle(
                   fontSize: 11,
-                  color: palette.textSecondary,
+                  color: palette.textTertiary,
                   fontFeatures: tabularFigures,
                 ),
               ),
@@ -1029,8 +1364,10 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
         ? ((cmp - issuePrice) / issuePrice) * 100.0
         : null;
 
+    final hasListingProfit = profit != null;
     final isProfit = (profit ?? 0) >= 0;
     final profitColor = isProfit ? palette.success : palette.error;
+    final accentColor = hasListingProfit ? profitColor : palette.primaryFg;
     final allottedPans = _panChecks
         .where((c) => c.status == AllotmentStatusEnum.allotted)
         .toList();
@@ -1039,7 +1376,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
       margin: const EdgeInsets.only(top: 14),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: profitColor.withValues(alpha: 0.32)),
+        side: BorderSide(color: accentColor.withValues(alpha: 0.32)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -1049,10 +1386,12 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
             Row(
               children: [
                 Icon(
-                  isProfit
+                  !hasListingProfit
+                      ? Icons.schedule_rounded
+                      : isProfit
                       ? Icons.trending_up_rounded
                       : Icons.trending_down_rounded,
-                  color: profitColor,
+                  color: accentColor,
                   size: 20,
                 ),
                 const SizedBox(width: 8),
@@ -1188,6 +1527,431 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
     );
   }
 
+  Widget _buildIssueDetailsCard(IpoItemModel ipo) {
+    final palette = context.palette;
+    final registrarName = formatRegistrar(ipo.registrar);
+
+    return Card(
+      margin: const EdgeInsets.only(top: 14),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Issue Details',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: palette.textPrimary,
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 10),
+              child: Divider(height: 1),
+            ),
+            _buildDetailRow('Issue Type', ipo.issueType),
+            if (ipo.issueSize != null)
+              _buildDetailRow('Issue Size', formatIssueSize(ipo.issueSize!)),
+            if (ipo.priceBand != null)
+              _buildDetailRow('Price Band', ipo.priceBand!),
+            if (ipo.effectiveIssuePrice != null)
+              _buildDetailRow(
+                'Issued Price',
+                formatInr(ipo.effectiveIssuePrice!),
+              ),
+            if (ipo.effectiveListingPrice != null)
+              _buildDetailRow(
+                'Listed Price',
+                formatInr(ipo.effectiveListingPrice!),
+              ),
+            if (ipo.lotSize != null)
+              _buildDetailRow('Lot Size', '${ipo.lotSize} Shares'),
+            if (ipo.openDate != null)
+              _buildDetailRow('Issue Open', formatDateFull(ipo.openDate!)),
+            if (ipo.closeDate != null)
+              _buildDetailRow('Issue Close', formatDateFull(ipo.closeDate!)),
+            if (ipo.allotmentDate != null)
+              _buildDetailRow(
+                'Basis of Allotment',
+                formatDateFull(ipo.allotmentDate!),
+              ),
+            if (ipo.listingDate != null)
+              _buildDetailRow('Listing Date', formatDateFull(ipo.listingDate!)),
+            _buildDetailRow('Registrar', registrarName),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRegistrarVerificationCard(String registrarName) {
+    final palette = context.palette;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: palette.infoLight,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.verified_user_outlined,
+                    color: palette.accent,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Official Registrar Verification',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'PEEK is an automated aggregator, not the final authority. Open the official registrar allotment portal to verify independently with your PANs.',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: palette.textSecondary,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 14),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.accent,
+              ),
+              onPressed: _ipo?.officialVerificationUrl.isNotEmpty == true
+                  ? _openOfficialVerificationUrl
+                  : null,
+              icon: const Icon(Icons.open_in_new_rounded, size: 18),
+              label: Text('Verify on $registrarName Portal'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHistoryCard(bool isRefreshing) {
+    final palette = context.palette;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Allotment Check History',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Refresh allotment checks',
+                  icon: isRefreshing
+                      ? SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: palette.primaryFg,
+                          ),
+                        )
+                      : Icon(
+                          Icons.refresh_rounded,
+                          size: 20,
+                          color: palette.primaryFg,
+                        ),
+                  onPressed: () {
+                    if (isRefreshing) {
+                      _loadDetails(silent: true);
+                    } else {
+                      ref
+                          .read(refreshJobProvider.notifier)
+                          .triggerManualRefresh();
+                    }
+                  },
+                ),
+              ],
+            ),
+            const Divider(height: 12),
+            if (_history.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                child: Text(
+                  'No previous check logs for this IPO.',
+                  style: TextStyle(fontSize: 13, color: palette.textSecondary),
+                ),
+              )
+            else
+              ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: _history.length,
+                separatorBuilder: (_, _) => const Divider(height: 16),
+                itemBuilder: (context, idx) {
+                  final item = _history[idx];
+                  final visuals = statusVisuals(item.status, palette: palette);
+                  final diag = item.diagnosticMessage != null
+                      ? ' • ${item.diagnosticMessage}'
+                      : '';
+                  final panTag = item.panDisplayName;
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: visuals.fg,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${allotmentStatusLabel(item.status)}${panTag != null ? ' • $panTag' : ''}',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13,
+                                      color: palette.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  DateFormat(
+                                    'dd MMM, hh:mm a',
+                                  ).format(item.timestamp.toLocal()),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: palette.textSecondary,
+                                    fontFeatures: tabularFigures,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'Source: ${item.source}$diag',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSectionSwitcher() {
+    final palette = context.palette;
+    final hasDot = _appliedPanCount > 0;
+    final dotColor = _currentStatus == AllotmentStatusEnum.allotted
+        ? palette.success
+        : palette.primaryFg;
+
+    Widget buildTab({
+      required _DetailSection section,
+      required IconData icon,
+      required String label,
+      bool showStatusDot = false,
+    }) {
+      final selected = _selectedSection == section;
+      final fg = selected ? palette.primaryFg : palette.textSecondary;
+      return Expanded(
+        child: Semantics(
+          selected: selected,
+          button: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _selectSection(section),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
+              decoration: BoxDecoration(
+                color: selected ? palette.surface : Colors.transparent,
+                borderRadius: BorderRadius.circular(9),
+                border: selected
+                    ? Border.all(
+                        color: context.isDarkMode
+                            ? palette.borderStrong
+                            : AppColors.primary.withValues(alpha: 0.14),
+                      )
+                    : null,
+                boxShadow: selected
+                    ? [
+                        BoxShadow(
+                          color: Colors.black.withValues(
+                            alpha: context.isDarkMode ? 0.25 : 0.08,
+                          ),
+                          blurRadius: 5,
+                          offset: const Offset(0, 1.5),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 15, color: fg),
+                    const SizedBox(width: 6),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w600,
+                        color: fg,
+                      ),
+                    ),
+                    if (showStatusDot) ...[
+                      const SizedBox(width: 5),
+                      Container(
+                        width: 6.5,
+                        height: 6.5,
+                        decoration: BoxDecoration(
+                          color: dotColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      child: Container(
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: palette.segmentedTrack,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            buildTab(
+              section: _DetailSection.details,
+              icon: Icons.article_outlined,
+              label: 'IPO Details',
+            ),
+            buildTab(
+              section: _DetailSection.application,
+              icon: Icons.assignment_turned_in_outlined,
+              label: 'Application & Status',
+              showStatusDot: hasDot,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildIpoDetailsSection(BuildContext context) {
+    final palette = context.palette;
+    return RefreshIndicator(
+      color: palette.primaryFg,
+      onRefresh: () => _loadDetails(silent: true),
+      child: SingleChildScrollView(
+        key: const PageStorageKey('ipo-detail-details'),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_ipo != null) ...[
+              _buildHeroHeader(_ipo!),
+              const SizedBox(height: 14),
+              _buildTimelineCard(_ipo!),
+              _buildSubscriptionCard(_ipo!),
+              if (_ipo!.financials != null &&
+                  _ipo!.financials!.years.isNotEmpty)
+                CompanyPerformanceCard(financials: _ipo!.financials!),
+              _buildIssueDetailsCard(_ipo!),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildApplicationSection(
+    BuildContext context,
+    String registrarName,
+    bool isRefreshing,
+  ) {
+    final palette = context.palette;
+    return RefreshIndicator(
+      color: palette.primaryFg,
+      onRefresh: () => _loadDetails(silent: true),
+      child: SingleChildScrollView(
+        key: const PageStorageKey('ipo-detail-application'),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildStatusBanner(),
+            _buildAllotmentProfitDetailCard(),
+            const SizedBox(height: 14),
+            _buildPanApplicationsCard(),
+            const SizedBox(height: 14),
+            _buildRegistrarVerificationCard(registrarName),
+            const SizedBox(height: 14),
+            _buildHistoryCard(isRefreshing),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -1197,10 +1961,6 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
       }
     });
 
-    final appliedPanNames = _panChecks
-        .where((c) => c.hasApplied)
-        .map((c) => c.displayName)
-        .join(', ');
     final registrarName = formatRegistrar(_ipo?.registrar);
     final isRefreshing = ref.watch(refreshJobProvider).isRefreshing;
 
@@ -1273,332 +2033,34 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                   ),
                 ),
               )
-            : RefreshIndicator(
-                color: palette.primaryFg,
-                onRefresh: () => _loadDetails(silent: true),
-                child: SingleChildScrollView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (_ipo != null) ...[
-                        _buildHeroHeader(_ipo!),
-                        const SizedBox(height: 14),
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildSectionSwitcher(),
+                  Expanded(
+                    child: PageView(
+                      controller: _pageController,
+                      onPageChanged: (index) {
+                        if (_animatingToPage != null &&
+                            _animatingToPage != index) {
+                          return;
+                        }
+                        final next = _DetailSection.values[index];
+                        if (_selectedSection != next) {
+                          setState(() => _selectedSection = next);
+                        }
+                      },
+                      children: [
+                        _buildIpoDetailsSection(context),
+                        _buildApplicationSection(
+                          context,
+                          registrarName,
+                          isRefreshing,
+                        ),
                       ],
-
-                      _buildStatusBanner(),
-                      _buildAllotmentProfitDetailCard(),
-
-                      if (_ipo != null) ...[
-                        const SizedBox(height: 14),
-                        _buildTimelineCard(_ipo!),
-                        _buildSubscriptionCard(_ipo!),
-                      ],
-                      const SizedBox(height: 14),
-
-                      _buildPanApplicationsCard(),
-                      const SizedBox(height: 14),
-
-                      // Official Registrar Verification Action Card
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(7),
-                                    decoration: BoxDecoration(
-                                      color: palette.infoLight,
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Icon(
-                                      Icons.verified_user_outlined,
-                                      color: palette.accent,
-                                      size: 20,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      'Official Registrar Verification',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 15,
-                                        color: palette.textPrimary,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'PEEK is an automated aggregator, not the final authority. Open the official registrar allotment portal to verify independently with your PANs.',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: palette.textSecondary,
-                                  height: 1.4,
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                              ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.accent,
-                                ),
-                                onPressed: _ipo?.officialVerificationUrl
-                                            .isNotEmpty ==
-                                        true
-                                    ? _openOfficialVerificationUrl
-                                    : null,
-                                icon: const Icon(
-                                  Icons.open_in_new_rounded,
-                                  size: 18,
-                                ),
-                                label: Text(
-                                  'Verify on $registrarName Portal',
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Issue Metadata Card
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Issue Details',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                  color: palette.textPrimary,
-                                ),
-                              ),
-                              const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 10),
-                                child: Divider(height: 1),
-                              ),
-                              _buildDetailRow(
-                                'Issue Type',
-                                _ipo?.issueType ?? 'MAINBOARD',
-                              ),
-                              if (_ipo?.issueSize != null)
-                                _buildDetailRow(
-                                  'Issue Size',
-                                  formatIssueSize(_ipo!.issueSize!),
-                                ),
-                              if (_ipo?.priceBand != null)
-                                _buildDetailRow('Price Band', _ipo!.priceBand!),
-                              if (_ipo?.effectiveIssuePrice != null)
-                                _buildDetailRow(
-                                  'Issued Price',
-                                  formatInr(_ipo!.effectiveIssuePrice!),
-                                ),
-                              if (_ipo?.effectiveListingPrice != null)
-                                _buildDetailRow(
-                                  'Listed Price',
-                                  formatInr(_ipo!.effectiveListingPrice!),
-                                ),
-                              if (_ipo?.lotSize != null)
-                                _buildDetailRow(
-                                  'Lot Size',
-                                  '${_ipo!.lotSize} Shares',
-                                ),
-                              if (_ipo?.openDate != null)
-                                _buildDetailRow(
-                                  'Issue Open',
-                                  formatDateFull(_ipo!.openDate!),
-                                ),
-                              if (_ipo?.closeDate != null)
-                                _buildDetailRow(
-                                  'Issue Close',
-                                  formatDateFull(_ipo!.closeDate!),
-                                ),
-                              if (_ipo?.allotmentDate != null)
-                                _buildDetailRow(
-                                  'Basis of Allotment',
-                                  formatDateFull(_ipo!.allotmentDate!),
-                                ),
-                              if (_ipo?.listingDate != null)
-                                _buildDetailRow(
-                                  'Listing Date',
-                                  formatDateFull(_ipo!.listingDate!),
-                                ),
-                              _buildDetailRow('Registrar', registrarName),
-                              if (appliedPanNames.isNotEmpty)
-                                _buildDetailRow(
-                                  'Tracked PANs',
-                                  appliedPanNames,
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Allotment History Log Card
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      'Allotment Check History',
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w700,
-                                        color: palette.textPrimary,
-                                      ),
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Refresh allotment checks',
-                                    icon: isRefreshing
-                                        ? SizedBox(
-                                            width: 16,
-                                            height: 16,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                              color: palette.primaryFg,
-                                            ),
-                                          )
-                                        : Icon(
-                                            Icons.refresh_rounded,
-                                            size: 20,
-                                            color: palette.primaryFg,
-                                          ),
-                                    onPressed: () {
-                                      if (isRefreshing) {
-                                        _loadDetails(silent: true);
-                                      } else {
-                                        ref
-                                            .read(refreshJobProvider.notifier)
-                                            .triggerManualRefresh();
-                                      }
-                                    },
-                                  ),
-                                ],
-                              ),
-                              const Divider(height: 12),
-                              if (_history.isEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 14,
-                                  ),
-                                  child: Text(
-                                    'No previous check logs for this IPO.',
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: palette.textSecondary,
-                                    ),
-                                  ),
-                                )
-                              else
-                                ListView.separated(
-                                  shrinkWrap: true,
-                                  physics: const NeverScrollableScrollPhysics(),
-                                  itemCount: _history.length,
-                                  separatorBuilder: (_, _) =>
-                                      const Divider(height: 16),
-                                  itemBuilder: (context, idx) {
-                                    final item = _history[idx];
-                                    final visuals = statusVisuals(
-                                      item.status,
-                                      palette: palette,
-                                    );
-                                    final diag = item.diagnosticMessage != null
-                                        ? ' • ${item.diagnosticMessage}'
-                                        : '';
-                                    final panTag = item.panDisplayName;
-                                    return Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Padding(
-                                          padding: const EdgeInsets.only(
-                                            top: 4,
-                                          ),
-                                          child: Container(
-                                            width: 10,
-                                            height: 10,
-                                            decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              color: visuals.fg,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Row(
-                                                children: [
-                                                  Expanded(
-                                                    child: Text(
-                                                      '${allotmentStatusLabel(item.status)}${panTag != null ? ' • $panTag' : ''}',
-                                                      style: TextStyle(
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                        fontSize: 13,
-                                                        color:
-                                                            palette.textPrimary,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 8),
-                                                  Text(
-                                                    DateFormat(
-                                                      'dd MMM, hh:mm a',
-                                                    ).format(
-                                                      item.timestamp.toLocal(),
-                                                    ),
-                                                    style: TextStyle(
-                                                      fontSize: 11,
-                                                      color: palette
-                                                          .textSecondary,
-                                                      fontFeatures:
-                                                          tabularFigures,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                              const SizedBox(height: 3),
-                                              Text(
-                                                'Source: ${item.source}$diag',
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  color: palette.textSecondary,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    );
-                                  },
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 28),
-                    ],
+                    ),
                   ),
-                ),
+                ],
               ),
       ),
     );

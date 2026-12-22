@@ -276,4 +276,29 @@ describe('refresh admission and recovery (Multi-PAN)', () => {
     expect(f.peek.checkAllotment).toHaveBeenCalledTimes(1);
     expect(f.jobs[0].status).toBe('COMPLETED');
   });
+
+  it('defers check inside executeRefreshJob if catalogue sync updates allotmentDate into the future', async () => {
+    const f = fixture();
+    const futureAllotment = new Date(Date.now() + 2 * 24 * 3600_000);
+    const updatedIpo = {
+      ...ipo,
+      openDate: new Date(Date.now() - 4 * 24 * 3600_000),
+      closeDate: new Date(Date.now() - 2 * 24 * 3600_000),
+      allotmentDate: futureAllotment,
+    };
+    f.db.iPO = { findMany: jest.fn(async () => [updatedIpo]) };
+    const ipoService: any = { syncDynamicCataloguesIfDue: jest.fn(async () => undefined) };
+    const service = new RefreshService(f.db, f.pan, f.peek, ipoService);
+
+    await service.triggerRefresh('user', true);
+    await flush();
+
+    expect(f.peek.checkAllotment).not.toHaveBeenCalled();
+    expect(f.getCheck().status).toBe('PENDING');
+    expect(f.getCheck().errorCode).toBe('AWAITING_ALLOTMENT_DATE');
+    expect(f.history).toHaveLength(1);
+    expect(f.history[0].source).toBe('ALLOTMENT_NOT_DUE');
+    expect(f.jobs[0].pendingCount).toBe(1);
+    expect(f.jobs[0].status).toBe('COMPLETED');
+  });
 });

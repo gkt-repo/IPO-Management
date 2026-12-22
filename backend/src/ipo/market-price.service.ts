@@ -1,5 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+
+const LISTING_SYNC_INTERVAL_MS = 30 * 60_000;
 
 export interface MarketPriceResult {
   symbol: string;
@@ -9,10 +11,29 @@ export interface MarketPriceResult {
 }
 
 @Injectable()
-export class MarketPriceService {
+export class MarketPriceService implements OnModuleDestroy {
   private readonly logger = new Logger(MarketPriceService.name);
+  private timer?: ReturnType<typeof setInterval>;
+  private inFlight?: Promise<{ updated: number; failed: number }>;
 
   constructor(private readonly prisma: PrismaService) {}
+
+  start(): Promise<{ updated: number; failed: number }> {
+    this.timer ??= setInterval(() => {
+      void this.syncListingPrices().catch((err: any) => {
+        this.logger.warn(`Periodic listing price sync failed: ${err?.message ?? 'unknown error'}`);
+      });
+    }, LISTING_SYNC_INTERVAL_MS);
+    this.timer.unref();
+    return this.syncListingPrices().catch((err: any) => {
+      this.logger.warn(`Initial listing price sync failed: ${err?.message ?? 'unknown error'}`);
+      return { updated: 0, failed: 0 };
+    });
+  }
+
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+  }
 
   /**
    * Clean company name to optimize search hit rate on stock exchanges (NSE / BSE).
@@ -164,8 +185,17 @@ export class MarketPriceService {
   /**
    * Scans eligible IPOs (past listing date or missing listing price) and updates their
    * actual exchange listing prices from NSE/BSE into the database.
+   * Coalesces concurrent runs so startup, periodic ticks, and manual triggers share one pass.
    */
-  async syncListingPrices(): Promise<{ updated: number; failed: number }> {
+  syncListingPrices(): Promise<{ updated: number; failed: number }> {
+    if (this.inFlight) return this.inFlight;
+    this.inFlight = this.runListingPriceSync().finally(() => {
+      this.inFlight = undefined;
+    });
+    return this.inFlight;
+  }
+
+  private async runListingPriceSync(): Promise<{ updated: number; failed: number }> {
     this.logger.log('Starting automated exchange listing price sync...');
     const now = new Date();
 

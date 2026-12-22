@@ -147,6 +147,71 @@ describe('catalogue authority across refresh cycles', () => {
     }
   });
 
+  it('backfills missing financials from Groww detail page even if recently checked and preserves existing data', async () => {
+    const old: any = {
+      id: 'financials-backfill',
+      name: 'Fin Example Limited',
+      symbol: 'FINEX.NS',
+      issueType: 'MAINBOARD',
+      openDate: new Date('2026-10-28'),
+      closeDate: new Date('2026-10-30'),
+      issueSize: 3067200000,
+      metadata: {
+        catalogue: {
+          detailsCheckedAt: '2026-10-28T13:50:00Z',
+          issueSizeChecked: true,
+          financialsChecked: false,
+        },
+      },
+    };
+    const prisma: any = {
+      iPO: {
+        findMany: async () => [old],
+        updateMany: async () => ({}),
+        update: async ({ data }) => Object.assign(old, Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined))),
+      },
+    };
+    const listHtml = `<script id="__NEXT_DATA__">${JSON.stringify({ props: { pageProps: { openDataList: [{
+      companyName: 'Fin Example Limited', symbol: 'FINEX', isSme: false, searchId: 'finex-ipo', openingDate: '2026-10-28', closingDate: '2026-10-30',
+    }] } } })}</script>`;
+    let detailFinancials: any[] = [
+      { title: 'Revenue', yearly: { '2024': 100, '2025': 150 } },
+      { title: 'Total Assets', yearly: { '2024': 200, '2025': 260 } },
+      { title: 'Profit', yearly: { '2024': 12.5, '2025': 25.0 } },
+    ];
+    global.fetch = jest.fn(async (url: string) => {
+      if (url.includes('/ipo/finex-ipo')) {
+        return {
+          ok: true,
+          text: async () => `<script id="__NEXT_DATA__">${JSON.stringify({ props: { pageProps: { ipoData: {
+            symbol: 'FINEX', lotSize: 18, issueSize: 3067200000, financials: detailFinancials,
+          } } } })}</script>`,
+        };
+      }
+      if (url.includes('groww')) return { ok: true, text: async () => listHtml };
+      throw new Error('offline');
+    }) as any;
+    const service = new CatalogueService(prisma);
+    jest.useFakeTimers().setSystemTime(new Date('2026-10-28T14:00:00Z'));
+    try {
+      await service.refreshIfDue(true);
+      expect(old.metadata.catalogue.financialsChecked).toBe(true);
+      expect(old.metadata.financials.years).toEqual([
+        { year: '2024', revenue: 100, profit: 12.5, totalAssets: 200 },
+        { year: '2025', revenue: 150, profit: 25, totalAssets: 260 },
+      ]);
+
+      // Subsequent empty payload does not wipe previously stored financials
+      detailFinancials = [];
+      jest.setSystemTime(new Date('2026-10-29T15:00:00Z'));
+      await service.refreshIfDue(true);
+      expect(old.metadata.financials.years).toHaveLength(2);
+    } finally {
+      service.onModuleDestroy();
+      jest.useRealTimers();
+    }
+  });
+
   it('uses NSE active category for open Mainboard, falls back to Groww on all-zero NSE, and freezes closed snapshots', async () => {
     const mainboard: any = {
       id: 'mb-1', name: 'Mainboard Co', symbol: 'MAINCO.NS', issueType: 'MAINBOARD',

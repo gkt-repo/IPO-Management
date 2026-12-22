@@ -76,8 +76,8 @@ class AuthScreenShell extends StatelessWidget {
                   end: Alignment.bottomRight,
                   colors: [
                     Colors.black,
-                    Color(0xFF0A0E17),
-                    Color(0xFF111827),
+                    Color(0xFF0A0A0A),
+                    Color(0xFF171717),
                   ],
                 ),
                 borderRadius: BorderRadius.vertical(

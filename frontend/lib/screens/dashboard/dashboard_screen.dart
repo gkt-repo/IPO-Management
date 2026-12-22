@@ -65,6 +65,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     if (state == AppLifecycleState.resumed) {
       setState(() {});
       ref.read(ipoListProvider.notifier).fetchIposAndSummary(silent: true);
+      ref.read(refreshJobProvider.notifier).triggerAppOpenRefresh();
     }
   }
 

@@ -289,4 +289,34 @@ describe('IPO listing filters, legacy data repair, and multi-PAN aggregation', (
     const detail = await service.getIpoDetails('ipo-sub', 'user');
     expect(detail.ipo.subscription).toEqual(subscription);
   });
+
+  it('exposes company financials in getIpoDetails response only', async () => {
+    const financials = {
+      source: 'GROWW',
+      unit: 'CR',
+      checkedAt: '2026-10-28T13:35:00.000Z',
+      years: [
+        { year: '2024', revenue: 223.19, profit: 90.06, totalAssets: 316.45 },
+        { year: '2025', revenue: 472.5, profit: 146.79, totalAssets: 580.04 },
+      ],
+    };
+    const record = {
+      id: 'ipo-fin',
+      name: 'Financial IPO Limited',
+      slug: 'financial-ipo-limited',
+      issueType: 'MAINBOARD',
+      openDate: new Date('2026-10-26'),
+      closeDate: new Date('2026-10-28'),
+      registrar: 'KFINTECH',
+      officialVerificationUrl: '',
+      metadata: { financials },
+    };
+    prisma.iPO.findMany.mockResolvedValue([record]);
+    const list = await service.listIpos('user');
+    expect((list[0] as any).financials).toBeUndefined();
+
+    prisma.iPO.findUnique.mockResolvedValue(record);
+    const detail = await service.getIpoDetails('ipo-fin', 'user');
+    expect(detail.ipo.financials).toEqual(financials);
+  });
 });

@@ -6,7 +6,7 @@ import { AllotmentStatus, IssueType, Prisma } from '@prisma/client';
 import { biddingTime, ipoLifecycle } from './ipo-lifecycle';
 import { CatalogueService } from './catalogue.service';
 import { GmpService } from './gmp.service';
-import { companyKey, SubscriptionSnapshot } from './catalogue-parser';
+import { companyKey, CompanyFinancials, SubscriptionSnapshot } from './catalogue-parser';
 import { lockUser } from '../common/user-lock';
 import { ToggleAppliedDto } from './dto/toggle-applied.dto';
 
@@ -54,7 +54,7 @@ export class IpoService implements OnModuleInit {
     // discovery follows it to avoid duplicate records; then sync listed prices.
     this.catalogueService.start()
       .then(() => this.syncDynamicCataloguesIfDue(true))
-      .then(() => this.marketPriceService.syncListingPrices())
+      .then(() => this.marketPriceService.start())
       .then(() => this.gmpService.start())
       .catch((err) => this.logger.warn(`Initial catalogue sync: ${err.message}`));
   }
@@ -102,6 +102,15 @@ export class IpoService implements OnModuleInit {
     const categories = (sub as Record<string, unknown>).categories;
     if (!Array.isArray(categories) || categories.length === 0) return null;
     return sub as SubscriptionSnapshot;
+  }
+
+  private extractFinancials(metadata: unknown): CompanyFinancials | null {
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return null;
+    const financials = (metadata as Record<string, unknown>).financials;
+    if (!financials || typeof financials !== 'object' || Array.isArray(financials)) return null;
+    const years = (financials as Record<string, unknown>).years;
+    if (!Array.isArray(years) || years.length === 0) return null;
+    return financials as CompanyFinancials;
   }
 
   syncDynamicCataloguesIfDue(force = false): Promise<void> {
@@ -447,6 +456,7 @@ export class IpoService implements OnModuleInit {
         gmpUpdatedAt: ipo.gmpUpdatedAt ?? null,
         gmpSource: ipo.gmpSource ?? null,
         subscription: this.extractSubscription(ipo.metadata),
+        financials: this.extractFinancials(ipo.metadata),
         officialVerificationUrl: ipo.officialVerificationUrl || this.peekService.getOfficialRegistrarUrl(ipo.registrar),
       },
       userPans: allPans.map((pan) => ({ id: pan.id, label: pan.label, masked: pan.panMasked })),

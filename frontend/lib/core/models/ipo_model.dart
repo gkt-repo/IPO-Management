@@ -208,6 +208,73 @@ class IpoSubscriptionModel {
   }
 }
 
+class YearlyFinancialModel {
+  final String year;
+  final double? revenue;
+  final double? profit;
+  final double? totalAssets;
+
+  const YearlyFinancialModel({
+    required this.year,
+    this.revenue,
+    this.profit,
+    this.totalAssets,
+  });
+
+  factory YearlyFinancialModel.fromJson(Map<String, dynamic> json) {
+    return YearlyFinancialModel(
+      year: (json['year'] as String? ?? '').trim(),
+      revenue: (json['revenue'] as num?)?.toDouble(),
+      profit: (json['profit'] as num?)?.toDouble(),
+      totalAssets: (json['totalAssets'] as num?)?.toDouble(),
+    );
+  }
+}
+
+class IpoFinancialsModel {
+  final String source;
+  final String unit;
+  final List<YearlyFinancialModel> years;
+  final DateTime? checkedAt;
+
+  const IpoFinancialsModel({
+    required this.source,
+    required this.unit,
+    required this.years,
+    this.checkedAt,
+  });
+
+  bool get hasRevenue => years.any((y) => y.revenue != null);
+  bool get hasProfit => years.any((y) => y.profit != null);
+  bool get hasTotalAssets => years.any((y) => y.totalAssets != null);
+  bool get hasNegativeProfit => years.any((y) => (y.profit ?? 0) < 0);
+
+  static IpoFinancialsModel? tryFromJson(dynamic raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final rawYears = raw['years'];
+    if (rawYears is! List || rawYears.isEmpty) return null;
+    final years = rawYears
+        .whereType<Map<String, dynamic>>()
+        .map(YearlyFinancialModel.fromJson)
+        .where(
+          (y) =>
+              y.year.isNotEmpty &&
+              (y.revenue != null || y.profit != null || y.totalAssets != null),
+        )
+        .toList();
+    if (years.isEmpty) return null;
+    years.sort((a, b) => (int.tryParse(a.year) ?? 0).compareTo(int.tryParse(b.year) ?? 0));
+    return IpoFinancialsModel(
+      source: (raw['source'] as String? ?? 'GROWW').toUpperCase(),
+      unit: (raw['unit'] as String? ?? 'CR').toUpperCase(),
+      years: years,
+      checkedAt: raw['checkedAt'] is String
+          ? DateTime.tryParse(raw['checkedAt'] as String)
+          : null,
+    );
+  }
+}
+
 class IpoItemModel {
   final String id;
   final String? externalId;
@@ -227,6 +294,7 @@ class IpoItemModel {
   final double? gmpEstListingPrice;
   final DateTime? gmpUpdatedAt;
   final IpoSubscriptionModel? subscription;
+  final IpoFinancialsModel? financials;
   final DateTime? allotmentDate;
   final DateTime? listingDate;
   final String registrar;
@@ -263,6 +331,7 @@ class IpoItemModel {
     this.gmpEstListingPrice,
     this.gmpUpdatedAt,
     this.subscription,
+    this.financials,
     this.allotmentDate,
     this.listingDate,
     required this.registrar,
@@ -461,6 +530,7 @@ class IpoItemModel {
           ? DateTime.tryParse(json['gmpUpdatedAt'] as String)
           : null,
       subscription: IpoSubscriptionModel.tryFromJson(json['subscription']),
+      financials: IpoFinancialsModel.tryFromJson(json['financials']),
       allotmentDate: json['allotmentDate'] != null
           ? parseScheduleDate(json['allotmentDate'] as String?)
           : null,
@@ -510,6 +580,7 @@ class IpoItemModel {
     double? gmpEstListingPrice,
     DateTime? gmpUpdatedAt,
     IpoSubscriptionModel? subscription,
+    IpoFinancialsModel? financials,
     DateTime? allotmentDate,
     DateTime? listingDate,
     String? registrar,
@@ -546,6 +617,7 @@ class IpoItemModel {
       gmpEstListingPrice: gmpEstListingPrice ?? this.gmpEstListingPrice,
       gmpUpdatedAt: gmpUpdatedAt ?? this.gmpUpdatedAt,
       subscription: subscription ?? this.subscription,
+      financials: financials ?? this.financials,
       allotmentDate: allotmentDate ?? this.allotmentDate,
       listingDate: listingDate ?? this.listingDate,
       registrar: registrar ?? this.registrar,

@@ -215,7 +215,7 @@ class AppTheme {
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: isDark
-            ? const Color(0xFF1E293B)
+            ? const Color(0xFF262626)
             : AppColors.primaryDark,
         contentTextStyle: const TextStyle(
           color: Colors.white,

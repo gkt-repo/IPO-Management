@@ -158,7 +158,7 @@ export class RefreshService implements OnModuleInit {
         message: tasks.length
           ? 'Allotment refresh started in background.'
           : deferredCount > 0
-            ? `Allotment isn't open yet for ${deferredCount} applied check${deferredCount === 1 ? '' : 's'}. Results will be checked after the allotment date.`
+            ? `Allotment isn't open yet for ${deferredCount} applied check${deferredCount === 1 ? '' : 's'}. Results will be checked on or after the allotment date.`
             : 'All applied IPOs are up to date. No pending scans needed.',
       };
     });
@@ -201,7 +201,8 @@ export class RefreshService implements OnModuleInit {
         where: { savedPanId, ipoId, hasApplied: true, status: { not: AllotmentStatus.ALLOTTED } },
         data: {
           status: result.status, allottedQuantity: result.sharesAllotted,
-          latestAttemptStatus: result.status, source: result.source, checkedAt: new Date(),
+          latestAttemptStatus: result.status, source: result.source,
+          ...(result.source !== 'ALLOTMENT_NOT_DUE' ? { checkedAt: new Date() } : {}),
           errorCode: result.errorCode ?? null, diagnosticMessage: result.message,
         },
       });
@@ -249,6 +250,25 @@ export class RefreshService implements OnModuleInit {
             });
             if (!check?.hasApplied) return;
             if (check.status === AllotmentStatus.ALLOTTED) { allottedCount++; return; }
+            const readiness = allotmentReadiness(ipo, new Date());
+            if ('reason' in readiness) {
+              if (
+                check.status !== AllotmentStatus.PENDING ||
+                check.errorCode !== readiness.reason ||
+                check.diagnosticMessage !== readiness.message
+              ) {
+                const persisted = await this.persistResult(jobId, userId, savedPanId, ipo.id, {
+                  status: AllotmentStatus.PENDING,
+                  sharesAllotted: null,
+                  source: 'ALLOTMENT_NOT_DUE',
+                  errorCode: readiness.reason,
+                  message: readiness.message,
+                });
+                if (!persisted) return;
+              }
+              pendingCount++;
+              return;
+            }
             const result = await this.peekService.checkAllotment(rawPan, ipo.name, ipo.registrar, ipo.externalId ?? undefined);
             if (!await this.persistResult(jobId, userId, savedPanId, ipo.id, result)) return;
             if (result.status === AllotmentStatus.ALLOTTED) allottedCount++;

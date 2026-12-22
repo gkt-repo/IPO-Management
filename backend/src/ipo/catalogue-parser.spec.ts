@@ -4,6 +4,7 @@ import {
   enrichGroww,
   mergeIssues,
   parseGroww,
+  parseGrowwFinancials,
   parseGrowwSubscription,
   parseNse,
   parseNseCategorySubscription,
@@ -121,6 +122,47 @@ describe('Catalogue parsing', () => {
 
     expect(parseGrowwSubscription({
       subscriptionRates: [{ category: 'TOTAL', subscriptionRate: 0 }],
+    }, now)).toBeUndefined();
+  });
+
+  it('parses Groww yearly company financials including negative profit and rejects invalid placeholders', () => {
+    const now = new Date('2026-12-22T07:00:00Z');
+    const issue = parseNse([row], 'nse')[0];
+    const enriched = enrichGroww(issue, page({
+      ipoData: {
+        symbol: 'ZETWERK',
+        financials: [
+          { title: 'Revenue', yearly: { '2026': 615.51, '2024': 223.19, '2025': 472.5 } },
+          { title: 'Total Assets', yearly: { '2024': 316.45, '2025': 580.04, '2026': 980.31 } },
+          { title: 'Profit', yearly: { '2024': -12.5, '2025': 0, '2026': 200.92 } },
+        ],
+      },
+    }), now);
+
+    expect(enriched.financialsChecked).toBe(true);
+    expect(enriched.financials).toEqual({
+      source: 'GROWW',
+      unit: 'CR',
+      checkedAt: now.toISOString(),
+      years: [
+        { year: '2024', revenue: 223.19, profit: -12.5, totalAssets: 316.45 },
+        { year: '2025', revenue: 472.5, profit: 0, totalAssets: 580.04 },
+        { year: '2026', revenue: 615.51, profit: 200.92, totalAssets: 980.31 },
+      ],
+    });
+
+    // Rejects invalid placeholder years like Razorpay's { "00": 0 }
+    expect(parseGrowwFinancials({
+      financials: [
+        { title: 'Revenue', yearly: { '00': 0 } },
+        { title: 'Total Assets', yearly: { '00': 0 } },
+        { title: 'Profit', yearly: { '00': 0 } },
+      ],
+    }, now)).toBeUndefined();
+
+    // Rejects all-zero valid years
+    expect(parseGrowwFinancials({
+      financials: [{ title: 'Revenue', yearly: { '2025': 0, '2026': 0 } }],
     }, now)).toBeUndefined();
   });
 });

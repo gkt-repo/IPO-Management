@@ -149,7 +149,8 @@ export class CatalogueService implements OnModuleDestroy {
       const needsGrowwMetadata =
         !metadata.catalogue?.detailsCheckedAt ||
         nowMs - Date.parse(metadata.catalogue.detailsCheckedAt) > DAY_MS ||
-        (old?.issueSize == null && !metadata.catalogue?.issueSizeChecked);
+        (old?.issueSize == null && !metadata.catalogue?.issueSizeChecked) ||
+        (!metadata.financials && !metadata.catalogue?.financialsChecked);
 
       let nseSub: SubscriptionSnapshot | undefined;
       let attemptedSubFetch = false;
@@ -215,10 +216,12 @@ export class CatalogueService implements OnModuleDestroy {
             verifiedAt: preserveExchangeSchedule ? previousCatalogue.verifiedAt ?? null : now.toISOString(),
             detailsCheckedAt: issue.detailsCheckedAt ?? metadata.catalogue?.detailsCheckedAt ?? null,
             issueSizeChecked: issue.issueSizeChecked ?? metadata.catalogue?.issueSizeChecked ?? false,
+            financialsChecked: issue.financialsChecked ?? metadata.catalogue?.financialsChecked ?? false,
             searchId: issue.searchId ?? metadata.catalogue?.searchId ?? null,
             subCheckedAt: attemptedSubFetch ? now.toISOString() : (metadata.catalogue?.subCheckedAt ?? null),
           },
           ...(nextSub ? { subscription: nextSub } : (changedSchedule && lifecycle === 'UPCOMING' ? { subscription: null } : {})),
+          ...(issue.financials ? { financials: issue.financials } : {}),
         },
       };
       try {

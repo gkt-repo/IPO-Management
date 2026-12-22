@@ -79,4 +79,21 @@ describe('allotment readiness gating', () => {
       allotmentReadiness({ ...base, allotmentDate: new Date('2026-12-01'), listingPrice: 120 }, new Date('2026-10-28T12:00:00Z')),
     ).toEqual({ ready: true });
   });
+
+  it('defers when allotmentDate is still in the future even if listingDate has passed', () => {
+    expect(
+      allotmentReadiness(
+        {
+          ...base,
+          allotmentDate: new Date('2026-10-30'),
+          listingDate: new Date('2026-10-28'),
+          listingPrice: null,
+        },
+        new Date('2026-10-29T08:00:00Z'),
+      ),
+    ).toMatchObject({
+      ready: false,
+      reason: 'AWAITING_ALLOTMENT_DATE',
+    });
+  });
 });

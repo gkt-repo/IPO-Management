@@ -45,7 +45,7 @@ export function allotmentReadiness(
       message: 'Bidding is still open. Allotment results are published after the issue closes.',
     };
   }
-  if (ipo.listingPrice != null || (ipo.listingDate && ipo.listingDate <= now)) {
+  if (ipo.listingPrice != null) {
     return { ready: true };
   }
   const allotmentStart = biddingTime(ipo.allotmentDate, 0);
@@ -53,7 +53,7 @@ export function allotmentReadiness(
     return {
       ready: false,
       reason: 'AWAITING_ALLOTMENT_DATE',
-      message: 'Allotment date has not arrived yet. Status will be checked once allotment opens.',
+      message: 'Allotment date has not arrived yet. Status will be checked on or after the allotment date.',
     };
   }
   return { ready: true };

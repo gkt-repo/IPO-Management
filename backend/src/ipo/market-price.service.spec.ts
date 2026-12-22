@@ -108,5 +108,50 @@ describe('MarketPriceService', () => {
         },
       });
     });
+
+    it('coalesces concurrent syncListingPrices calls into a single pass', async () => {
+      let release!: (rows: any[]) => void;
+      mockPrisma.iPO.findMany.mockImplementation(
+        () => new Promise((resolve) => { release = resolve; }),
+      );
+
+      const first = service.syncListingPrices();
+      const second = service.syncListingPrices();
+      release([]);
+
+      const [a, b] = await Promise.all([first, second]);
+      expect(a).toEqual({ updated: 0, failed: 0 });
+      expect(b).toEqual({ updated: 0, failed: 0 });
+      expect(mockPrisma.iPO.findMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('schedules periodic syncs on start and clears the timer on destroy', async () => {
+      jest.useFakeTimers();
+      try {
+        mockPrisma.iPO.findMany.mockResolvedValue([]);
+        await service.start();
+        expect(mockPrisma.iPO.findMany).toHaveBeenCalledTimes(1);
+
+        await jest.advanceTimersByTimeAsync(30 * 60_000);
+        expect(mockPrisma.iPO.findMany).toHaveBeenCalledTimes(2);
+
+        service.onModuleDestroy();
+        await jest.advanceTimersByTimeAsync(30 * 60_000);
+        expect(mockPrisma.iPO.findMany).toHaveBeenCalledTimes(2);
+      } finally {
+        service.onModuleDestroy();
+        jest.useRealTimers();
+      }
+    });
+
+    it('catches errors from initial sync inside start instead of rejecting', async () => {
+      mockPrisma.iPO.findMany.mockRejectedValue(new Error('db unavailable'));
+      try {
+        const result = await service.start();
+        expect(result).toEqual({ updated: 0, failed: 0 });
+      } finally {
+        service.onModuleDestroy();
+      }
+    });
   });
 });
