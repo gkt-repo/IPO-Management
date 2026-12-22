@@ -116,7 +116,7 @@ describe('allotment notification watch window', () => {
     issueType: 'MAINBOARD',
   };
 
-  it('starts at 5 PM IST on allotmentDate with 30m peak cadence and 60m spillover', () => {
+  it('starts at 5 PM IST on allotmentDate with 10m peak cadence across midnight until 6 AM IST', () => {
     // 4:59:59 PM IST on 2026-10-29 = 11:29:59Z
     expect(allotmentWatchWindow(base, new Date('2026-10-29T11:29:59Z'))).toMatchObject({
       active: false,
@@ -127,6 +127,24 @@ describe('allotment notification watch window', () => {
       active: true,
       isPeak: true,
       intervalMs: WATCH_PEAK_INTERVAL_MS,
+    });
+    // 12:30 AM IST on 2026-10-30 = 2026-10-29T19:00:00Z (stays peak across midnight!)
+    expect(allotmentWatchWindow(base, new Date('2026-10-29T19:00:00Z'))).toMatchObject({
+      active: true,
+      isPeak: true,
+      intervalMs: WATCH_PEAK_INTERVAL_MS,
+    });
+    // 5:59:59 AM IST on 2026-10-30 = 2026-10-30T00:29:59Z (still peak)
+    expect(allotmentWatchWindow(base, new Date('2026-10-30T00:29:59Z'))).toMatchObject({
+      active: true,
+      isPeak: true,
+      intervalMs: WATCH_PEAK_INTERVAL_MS,
+    });
+    // 6:00 AM IST on 2026-10-30 = 2026-10-30T00:30:00Z (switches to spillover)
+    expect(allotmentWatchWindow(base, new Date('2026-10-30T00:30:00Z'))).toMatchObject({
+      active: true,
+      isPeak: false,
+      intervalMs: WATCH_SPILLOVER_INTERVAL_MS,
     });
     // Next morning 8:00 AM IST on 2026-10-30 = 02:30:00Z
     expect(allotmentWatchWindow(base, new Date('2026-10-30T02:30:00Z'))).toMatchObject({

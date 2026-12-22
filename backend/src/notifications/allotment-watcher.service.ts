@@ -10,6 +10,7 @@ import {
   isAutoCheckableRegistrar,
   isNumericRegistrarClientId,
   WATCH_DISCOVERY_INTERVAL_MS,
+  WATCH_SPILLOVER_INTERVAL_MS,
 } from '../ipo/ipo-lifecycle';
 import { lockUser } from '../common/user-lock';
 import {
@@ -19,7 +20,7 @@ import {
   NotificationService,
 } from './notification.service';
 
-const WATCHER_TICK_MS = 15 * 60_000;
+const WATCHER_TICK_MS = 5 * 60_000;
 const NOT_ALLOTTED_GRACE_MS = 60 * 60_000; // Wait until >= 1h past watch start (6 PM IST) for empty "not found" confirmation.
 const NO_RECORD_RECHECK_INTERVAL_MS = 2 * 60 * 60_000; // Relaxed re-check for previously notified NO_RECORD_FOUND rows.
 const INTERVAL_JITTER_SLACK_MS = 60_000; // Avoid skipping a tick by milliseconds of timer jitter.
@@ -85,6 +86,7 @@ export class AllotmentWatcherService implements OnModuleDestroy {
       void this.runIfDue();
     }, WATCHER_TICK_MS);
     this.timer.unref();
+    this.logger.log(`Allotment notification watcher started (tick=${WATCHER_TICK_MS / 60_000}m).`);
     return this.runIfDue();
   }
 
@@ -160,7 +162,7 @@ export class AllotmentWatcherService implements OnModuleDestroy {
         ipo.createdAt &&
         now.getTime() - ipo.createdAt.getTime() <= 72 * 3_600_000
       ) {
-        activeIpos.push({ ipo, startAt: ipo.createdAt, intervalMs: 60 * 60_000 });
+        activeIpos.push({ ipo, startAt: ipo.createdAt, intervalMs: WATCH_SPILLOVER_INTERVAL_MS });
       }
     }
 
@@ -201,6 +203,9 @@ export class AllotmentWatcherService implements OnModuleDestroy {
     // 4. Phase 2 — Targeted checks + per-user grouped notification evaluation.
     for (const { ipo, startAt, intervalMs } of activeIpos) {
       if (!isAutoCheckableRegistrar(ipo.registrar) || !isNumericRegistrarClientId(ipo.externalId)) {
+        this.logger.debug(
+          `Watcher skipping "${ipo.name}" (registrar=${ipo.registrar || 'UNKNOWN'}, externalId=${ipo.externalId || 'none'}).`,
+        );
         continue;
       }
       await this.processIpo(ipo, startAt, intervalMs, now);
@@ -257,9 +262,13 @@ export class AllotmentWatcherService implements OnModuleDestroy {
     // Decrypt and query only due PANs with bounded concurrency.
     const tasks: { userId: string; savedPanId: string; rawPan: string }[] = [];
     for (const [userId, panIds] of dueByUser.entries()) {
-      const decrypted = await this.panService.getDecryptedPansForInternalJob(userId, panIds);
-      for (const pan of decrypted) {
-        tasks.push({ userId, savedPanId: pan.id, rawPan: pan.rawPan });
+      try {
+        const decrypted = await this.panService.getDecryptedPansForInternalJob(userId, panIds);
+        for (const pan of decrypted) {
+          tasks.push({ userId, savedPanId: pan.id, rawPan: pan.rawPan });
+        }
+      } catch (err: any) {
+        this.logger.warn(`Watcher PAN decrypt failed for IPO "${ipo.name}" (${ipo.id}): ${err?.message ?? 'unknown'}`);
       }
     }
 
@@ -274,6 +283,9 @@ export class AllotmentWatcherService implements OnModuleDestroy {
               ipo.externalId ?? undefined,
             );
             await this.persistAutoResult(task.userId, task.savedPanId, ipo.id, result, now);
+            this.logger.log(
+              `Watcher checked "${ipo.name}" (${ipo.externalId}): status=${result.status}, source=${result.source}, errorCode=${result.errorCode ?? 'none'}`,
+            );
           } catch (err: any) {
             this.logger.warn(`Watcher check error for IPO ${ipo.id}: ${err?.message ?? 'unknown'}`);
           }
@@ -290,24 +302,32 @@ export class AllotmentWatcherService implements OnModuleDestroy {
     // Evaluate and create grouped notifications atomically per user, then deliver outside the lock.
     const deliveries: PendingNotificationDelivery[] = [];
     for (const userId of affectedUserIds) {
-      const pending = await this.prepareUserNotification(
-        userId,
-        ipo,
-        watchStartAt,
-        ipoHasConfirmedAllotment,
-        now,
-      );
-      if (pending) deliveries.push(pending);
+      try {
+        const pending = await this.prepareUserNotification(
+          userId,
+          ipo,
+          watchStartAt,
+          ipoHasConfirmedAllotment,
+          now,
+        );
+        if (pending) deliveries.push(pending);
+      } catch (err: any) {
+        this.logger.warn(`Watcher notification prep failed for IPO "${ipo.name}" (${ipo.id}): ${err?.message ?? 'unknown'}`);
+      }
     }
 
     for (const delivery of deliveries) {
-      await this.notificationService.deliverNotification(delivery.id, {
-        userId: delivery.userId,
-        title: delivery.title,
-        body: delivery.body,
-        ipoName: delivery.ipoName,
-        data: { ipoId: delivery.ipoId, route: `/ipo/${delivery.ipoId}` },
-      });
+      try {
+        await this.notificationService.deliverNotification(delivery.id, {
+          userId: delivery.userId,
+          title: delivery.title,
+          body: delivery.body,
+          ipoName: delivery.ipoName,
+          data: { ipoId: delivery.ipoId, route: `/ipo/${delivery.ipoId}` },
+        });
+      } catch (err: any) {
+        this.logger.warn(`Watcher notification delivery failed (${delivery.id}): ${err?.message ?? 'unknown'}`);
+      }
     }
   }
 

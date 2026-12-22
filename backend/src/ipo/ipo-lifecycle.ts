@@ -73,9 +73,12 @@ export function ipoLifecycle(ipo: Schedule, now = new Date()): IpoLifecycle {
 
 const IST_OFFSET_MS = 330 * 60_000;
 const DAY_MS = 86_400_000;
-export const WATCH_PEAK_INTERVAL_MS = 30 * 60_000;
-export const WATCH_SPILLOVER_INTERVAL_MS = 60 * 60_000;
-export const WATCH_DISCOVERY_INTERVAL_MS = 15 * 60_000;
+export const WATCH_PEAK_INTERVAL_MS = 10 * 60_000;
+export const WATCH_SPILLOVER_INTERVAL_MS = 30 * 60_000;
+export const WATCH_DISCOVERY_INTERVAL_MS = 10 * 60_000;
+// Keep fast polling from 5:00 PM IST on allotment day through 6:00 AM IST the next morning
+// so late-night registrar publications (e.g. 12:00 AM - 2:00 AM IST) are not slowed down.
+export const WATCH_PEAK_DURATION_MS = 13 * 3_600_000;
 export const WATCH_FALLBACK_DURATION_MS = 72 * 3_600_000;
 
 export function istDayKey(date: Date): string {
@@ -110,9 +113,9 @@ export type AllotmentWatchWindow =
  * Automatic allotment notification polling window in IST.
  *
  * Starts at 5:00 PM IST on allotmentDate (or closeDate + 1 IST calendar day
- * when the exchange feed omits allotmentDate), polls every 30 min on the
- * starting evening and every 60 min afterwards, and stops after listingDate + 1
- * IST day (or 72 hours after start, whichever is later).
+ * when the exchange feed omits allotmentDate), polls every 10 min for 13 hours
+ * (5:00 PM IST through 6:00 AM IST next morning) and every 30 min afterwards,
+ * and stops after listingDate + 1 IST day (or 72 hours after start, whichever is later).
  */
 export function allotmentWatchWindow(
   ipo: Schedule & { allotmentDate?: Date | null },
@@ -151,7 +154,7 @@ export function allotmentWatchWindow(
     return { active: false, reason: 'AFTER_WINDOW', startAt, stopAt };
   }
 
-  const isPeak = istDayKey(now) === istDayKey(startAt);
+  const isPeak = now.getTime() < startAt.getTime() + WATCH_PEAK_DURATION_MS;
   return {
     active: true,
     startAt,

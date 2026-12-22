@@ -69,6 +69,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
       ref.read(ipoListProvider.notifier).fetchIposAndSummary(silent: true);
       ref.read(notificationProvider.notifier).fetchUnreadCount();
       ref.read(refreshJobProvider.notifier).triggerAppOpenRefresh();
+      unawaited(NotificationService.instance.syncTokenWithBackend());
     }
   }
 

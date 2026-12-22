@@ -169,8 +169,8 @@ export class IpoService implements OnModuleInit {
           } });
           existing.push(created);
         }
-      } catch (err) {
-        this.logger.warn(`Registrar identity sync failed for ${item.name}`);
+      } catch (err: any) {
+        this.logger.warn(`Registrar identity sync failed for ${item.name} (${item.registrar}:${item.externalId}): ${err?.code ?? err?.message ?? 'unknown error'}`);
       }
     }
   }

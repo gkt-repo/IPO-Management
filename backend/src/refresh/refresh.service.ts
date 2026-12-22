@@ -78,7 +78,15 @@ export class RefreshService implements OnModuleInit {
         include: { ipo: true },
       });
 
-      const activeChecks = checks.filter((c) => c.ipo.isActive && panMap.has(c.savedPanId));
+      const activeChecks = checks.filter(
+        (c) =>
+          c.ipo.isActive &&
+          panMap.has(c.savedPanId) &&
+          // Skip conclusive zero-share NOT_ALLOTTED checks on automatic app-open refreshes;
+          // explicit manual refreshes (force=true) and empty NO_RECORD_FOUND checks can still re-check.
+          (force ||
+            !(c.status === AllotmentStatus.NOT_ALLOTTED && c.errorCode === 'ZERO_SHARES_ALLOTTED')),
+      );
       const now = new Date();
       const eligibleChecks: typeof activeChecks = [];
       const deferredChecks: { check: (typeof activeChecks)[number]; reason: string; message: string }[] = [];
@@ -185,7 +193,7 @@ export class RefreshService implements OnModuleInit {
     savedPanId: string,
     ipoId: string,
     result: RegistrarCheckResult,
-  ): Promise<{ persisted: boolean; correction?: { id: string; title: string; body: string; ipoName: string } }> {
+  ): Promise<{ persisted: boolean; notification?: { id: string; title: string; body: string; ipoName: string } }> {
     return this.prisma.$transaction(async (tx) => {
       await lockUser(tx, userId);
       // Fence expired/cancelled workers before they can write any results.
@@ -199,6 +207,14 @@ export class RefreshService implements OnModuleInit {
         select: { id: true },
       });
       if (!pan) return { persisted: false };
+      const existing = await tx.allotmentCheck.findUnique({
+        where: { savedPanId_ipoId: { savedPanId, ipoId } },
+        select: { status: true, latestAttemptStatus: true, errorCode: true, allottedQuantity: true },
+      });
+      const prevStatus = existing?.status;
+      const prevAttemptStatus = existing?.latestAttemptStatus;
+      const prevErrorCode = existing?.errorCode ?? null;
+      const prevAllottedQty = existing?.allottedQuantity ?? null;
       const changed = await tx.allotmentCheck.updateMany({
         where: { savedPanId, ipoId, hasApplied: true, status: { not: AllotmentStatus.ALLOTTED } },
         data: {
@@ -209,17 +225,35 @@ export class RefreshService implements OnModuleInit {
         },
       });
       if (!changed.count) return { persisted: false };
-      await tx.allotmentHistory.create({ data: {
-        savedPanId, ipoId, status: result.status, allottedQuantity: result.sharesAllotted,
-        source: result.source, errorCode: result.errorCode ?? null, diagnosticMessage: result.message,
-      } });
-      let correction: { id: string; title: string; body: string; ipoName: string } | undefined;
-      if (result.status === AllotmentStatus.ALLOTTED && this.notificationService) {
-        correction = (await this.notificationService.markManualAllottedNotified(
-          userId, ipoId, savedPanId, result.sharesAllotted, tx,
-        )) ?? undefined;
+      const outcomeChanged =
+        !existing ||
+        prevStatus !== result.status ||
+        prevAttemptStatus !== result.status ||
+        prevErrorCode !== (result.errorCode ?? null) ||
+        prevAllottedQty !== (result.sharesAllotted ?? null);
+      if (outcomeChanged) {
+        await tx.allotmentHistory.create({ data: {
+          savedPanId, ipoId, status: result.status, allottedQuantity: result.sharesAllotted,
+          source: result.source, errorCode: result.errorCode ?? null, diagnosticMessage: result.message,
+        } });
       }
-      return { persisted: true, correction };
+      let notification: { id: string; title: string; body: string; ipoName: string } | undefined;
+      if (this.notificationService) {
+        if (result.status === AllotmentStatus.ALLOTTED) {
+          notification = (await this.notificationService.markManualAllottedNotified(
+            userId, ipoId, savedPanId, result.sharesAllotted, tx,
+          )) ?? undefined;
+        } else if (
+          result.status === AllotmentStatus.NOT_ALLOTTED &&
+          result.errorCode === 'ZERO_SHARES_ALLOTTED' &&
+          typeof this.notificationService.markManualNotAllottedNotified === 'function'
+        ) {
+          notification = (await this.notificationService.markManualNotAllottedNotified(
+            userId, ipoId, savedPanId, tx,
+          )) ?? undefined;
+        }
+      }
+      return { persisted: true, notification };
     });
   }
 
@@ -280,15 +314,15 @@ export class RefreshService implements OnModuleInit {
             const result = await this.peekService.checkAllotment(rawPan, ipo.name, ipo.registrar, ipo.externalId ?? undefined);
             const outcome = await this.persistResult(jobId, userId, savedPanId, ipo.id, result);
             if (!outcome.persisted) return;
-            if (outcome.correction && this.notificationService) {
-              void this.notificationService.deliverNotification(outcome.correction.id, {
+            if (outcome.notification && this.notificationService) {
+              void this.notificationService.deliverNotification(outcome.notification.id, {
                 userId,
-                title: outcome.correction.title,
-                body: outcome.correction.body,
-                ipoName: outcome.correction.ipoName,
+                title: outcome.notification.title,
+                body: outcome.notification.body,
+                ipoName: outcome.notification.ipoName,
                 data: { ipoId: ipo.id, route: `/ipo/${ipo.id}` },
               }).catch((err: any) => {
-                this.logger.warn(`Correction notification delivery failed: ${err?.message ?? 'unknown error'}`);
+                this.logger.warn(`Manual refresh notification delivery failed: ${err?.message ?? 'unknown error'}`);
               });
             }
             if (result.status === AllotmentStatus.ALLOTTED) allottedCount++;

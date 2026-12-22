@@ -301,4 +301,91 @@ describe('refresh admission and recovery (Multi-PAN)', () => {
     expect(f.jobs[0].pendingCount).toBe(1);
     expect(f.jobs[0].status).toBe('COMPLETED');
   });
+
+  it('notifies immediately on conclusive ZERO_SHARES_ALLOTTED during manual refresh', async () => {
+    const f = fixture();
+    const notificationService: any = {
+      markManualAllottedNotified: jest.fn(async () => null),
+      markManualNotAllottedNotified: jest.fn(async () => ({
+        id: 'n-1',
+        title: 'Example — Not Allotted',
+        body: 'Self: No shares allotted.',
+        ipoName: 'Example',
+      })),
+      deliverNotification: jest.fn(async () => ({ pushStatus: 'SENT', emailStatus: 'SKIPPED' })),
+    };
+    f.peek.checkAllotment.mockResolvedValue({
+      status: 'NOT_ALLOTTED',
+      sharesAllotted: 0,
+      source: 'PEEK_MUFG_INTIME',
+      errorCode: 'ZERO_SHARES_ALLOTTED',
+      message: 'Applied, but no shares were allotted.',
+    });
+    const service = new RefreshService(f.db, f.pan, f.peek, undefined, notificationService);
+
+    await service.triggerRefresh('user', true);
+    await flush();
+
+    expect(notificationService.markManualNotAllottedNotified).toHaveBeenCalledTimes(1);
+    expect(notificationService.deliverNotification).toHaveBeenCalledWith(
+      'n-1',
+      expect.objectContaining({
+        userId: 'user',
+        title: 'Example — Not Allotted',
+      }),
+    );
+  });
+
+  it('does not notify immediately on NO_RECORD_FOUND during manual refresh', async () => {
+    const f = fixture();
+    const notificationService: any = {
+      markManualAllottedNotified: jest.fn(async () => null),
+      markManualNotAllottedNotified: jest.fn(async () => null),
+      deliverNotification: jest.fn(async () => ({ pushStatus: 'SENT', emailStatus: 'SKIPPED' })),
+    };
+    f.peek.checkAllotment.mockResolvedValue({
+      status: 'NOT_ALLOTTED',
+      sharesAllotted: 0,
+      source: 'PEEK_MUFG_INTIME',
+      errorCode: 'NO_RECORD_FOUND',
+      message: 'No application was found.',
+    });
+    const service = new RefreshService(f.db, f.pan, f.peek, undefined, notificationService);
+
+    await service.triggerRefresh('user', true);
+    await flush();
+
+    expect(notificationService.markManualNotAllottedNotified).not.toHaveBeenCalled();
+    expect(notificationService.deliverNotification).not.toHaveBeenCalled();
+  });
+
+  it('skips conclusive ZERO_SHARES_ALLOTTED on app-open refresh (force=false) and still allows force=true', async () => {
+    const f = fixture();
+    Object.assign(f.getCheck(), {
+      status: 'NOT_ALLOTTED',
+      latestAttemptStatus: 'NOT_ALLOTTED',
+      errorCode: 'ZERO_SHARES_ALLOTTED',
+      allottedQuantity: 0,
+    });
+    f.peek.checkAllotment.mockResolvedValue({
+      status: 'NOT_ALLOTTED',
+      sharesAllotted: 0,
+      source: 'PEEK_MUFG_INTIME',
+      errorCode: 'ZERO_SHARES_ALLOTTED',
+      message: 'Applied, but no shares were allotted.',
+    });
+
+    const autoRes = await f.service.triggerRefresh('user', false);
+    expect(autoRes.totalIpos).toBe(0);
+    expect(autoRes.status).toBe('COMPLETED');
+    await flush();
+    expect(f.peek.checkAllotment).not.toHaveBeenCalled();
+
+    const manualRes = await f.service.triggerRefresh('user', true);
+    expect(manualRes.totalIpos).toBe(1);
+    await flush();
+    expect(f.peek.checkAllotment).toHaveBeenCalledTimes(1);
+    // Unchanged result updates checkedAt without appending a duplicate history row.
+    expect(f.history).toHaveLength(0);
+  });
 });

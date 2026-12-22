@@ -428,7 +428,7 @@ describe('AllotmentWatcherService', () => {
     expect(h.deliveries[0].body).toContain('Good news!');
   });
 
-  it('tolerates timer jitter so a 29m30s peak tick still runs', async () => {
+  it('tolerates timer jitter so a 9m30s peak tick still runs', async () => {
     const h = makeHarness({
       checks: [
         {
@@ -447,7 +447,7 @@ describe('AllotmentWatcherService', () => {
         },
       ],
     });
-    await h.watcher.executeCycle(new Date('2026-10-29T11:59:30Z'));
+    await h.watcher.executeCycle(new Date('2026-10-29T11:39:30Z'));
     expect(h.peekService.checkAllotment).toHaveBeenCalledTimes(1);
   });
 
@@ -535,5 +535,66 @@ describe('NotificationService.retryFailedDeliveries', () => {
     expect(pushService.sendToTokens).not.toHaveBeenCalled();
     expect(emailService.sendAllotmentNotification).toHaveBeenCalledTimes(1);
     expect(updated[0]).toMatchObject({ pushStatus: 'SENT', emailStatus: 'SENT' });
+  });
+
+  it('keeps push PENDING (or FAILED) when no active device tokens exist yet, and SKIPPED when disabled', async () => {
+    const { NotificationService } = await import('./notification.service');
+    const updated: any[] = [];
+    const userState = { pushNotificationsEnabled: true, emailNotificationsEnabled: false };
+    const prisma: any = {
+      notification: { update: jest.fn(async ({ data }: any) => { updated.push(data); }) },
+      user: { findUnique: jest.fn(async () => ({ email: 'u@example.com', fullName: 'U', ...userState })) },
+      deviceToken: { findMany: jest.fn(async () => []) },
+    };
+    const pushService: any = { isConfigured: () => true, sendToTokens: jest.fn() };
+    const emailService: any = { isConfigured: () => false, sendAllotmentNotification: jest.fn() };
+    const svc = new NotificationService(prisma, pushService, emailService);
+
+    await svc.deliverNotification('n1', { userId: 'u1', title: 'T', body: 'B', ipoName: 'Acme' });
+    await svc.deliverNotification(
+      'n2',
+      { userId: 'u1', title: 'T', body: 'B', ipoName: 'Acme' },
+      { pushStatus: 'FAILED' as any },
+    );
+    userState.pushNotificationsEnabled = false;
+    await svc.deliverNotification('n3', { userId: 'u1', title: 'T', body: 'B', ipoName: 'Acme' });
+
+    expect(updated[0].pushStatus).toBe('PENDING');
+    expect(updated[1].pushStatus).toBe('FAILED');
+    expect(updated[2].pushStatus).toBe('SKIPPED');
+  });
+
+  it('notifies immediately on manual ZERO_SHARES_ALLOTTED and ignores NO_RECORD_FOUND', async () => {
+    const { NotificationService } = await import('./notification.service');
+    const created: any[] = [];
+    const checkState: any = {
+      hasApplied: true,
+      status: AllotmentStatus.NOT_ALLOTTED,
+      errorCode: 'NO_RECORD_FOUND',
+      notifiedOutcome: null,
+    };
+    const tx: any = {
+      allotmentCheck: {
+        findUnique: jest.fn(async () => ({ ...checkState })),
+        update: jest.fn(async ({ data }: any) => { Object.assign(checkState, data); }),
+      },
+      iPO: { findUnique: jest.fn(async () => ({ name: 'Carlsberg India Ltd' })) },
+      savedPan: { findMany: jest.fn(async () => [{ id: 'p1', label: 'Self' }]) },
+      notification: {
+        create: jest.fn(async ({ data }: any) => { created.push(data); return { id: 'n-manual' }; }),
+      },
+    };
+    const svc = new NotificationService({} as any, { isConfigured: () => true } as any, { isConfigured: () => false } as any);
+
+    expect(await svc.markManualNotAllottedNotified('u1', 'ipo-1', 'p1', tx)).toBeNull();
+    expect(created).toHaveLength(0);
+
+    checkState.errorCode = 'ZERO_SHARES_ALLOTTED';
+    const result = await svc.markManualNotAllottedNotified('u1', 'ipo-1', 'p1', tx);
+    expect(result).toMatchObject({ id: 'n-manual', title: 'Carlsberg India Ltd — Not Allotted' });
+    expect(checkState.notifiedOutcome).toBe('NOT_ALLOTTED');
+
+    // Second call is idempotent.
+    expect(await svc.markManualNotAllottedNotified('u1', 'ipo-1', 'p1', tx)).toBeNull();
   });
 });

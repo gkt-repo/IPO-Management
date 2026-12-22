@@ -335,39 +335,52 @@ export class NotificationService {
       };
     }
 
+    let activeDeviceCount: number | null = null;
+    let pushSkipReason: string | null = null;
     let pushStatus: NotificationDeliveryStatus =
       existing?.pushStatus === NotificationDeliveryStatus.SENT
         ? NotificationDeliveryStatus.SENT
         : NotificationDeliveryStatus.SKIPPED;
-    if (
-      pushStatus !== NotificationDeliveryStatus.SENT &&
-      user.pushNotificationsEnabled &&
-      this.pushService.isConfigured()
-    ) {
-      const devices = await this.prisma.deviceToken.findMany({
-        where: { userId: params.userId, isActive: true },
-        select: { token: true },
-      });
-      if (devices.length > 0) {
-        const res = await this.pushService.sendToTokens(
-          devices.map((d) => d.token),
-          {
-            title: params.title,
-            body: params.body,
-            data: {
-              notificationId,
-              ...(params.data ?? {}),
+    if (pushStatus !== NotificationDeliveryStatus.SENT) {
+      if (!user.pushNotificationsEnabled) {
+        pushSkipReason = 'user_disabled';
+      } else if (!this.pushService.isConfigured()) {
+        pushSkipReason = 'fcm_unconfigured';
+      } else {
+        const devices = await this.prisma.deviceToken.findMany({
+          where: { userId: params.userId, isActive: true },
+          select: { token: true },
+        });
+        activeDeviceCount = devices.length;
+        if (devices.length > 0) {
+          const res = await this.pushService.sendToTokens(
+            devices.map((d) => d.token),
+            {
+              title: params.title,
+              body: params.body,
+              data: {
+                notificationId,
+                ...(params.data ?? {}),
+              },
             },
-          },
-        );
-        if (res.invalidTokens.length > 0) {
-          await this.prisma.deviceToken.updateMany({
-            where: { token: { in: res.invalidTokens } },
-            data: { isActive: false },
-          });
+          );
+          if (res.invalidTokens.length > 0) {
+            await this.prisma.deviceToken.updateMany({
+              where: { token: { in: res.invalidTokens } },
+              data: { isActive: false },
+            });
+          }
+          pushStatus =
+            res.sentCount > 0 ? NotificationDeliveryStatus.SENT : NotificationDeliveryStatus.FAILED;
+        } else if (existing?.pushStatus === NotificationDeliveryStatus.FAILED) {
+          // Keep FAILED so retries can send once the app re-syncs an active device token.
+          pushStatus = NotificationDeliveryStatus.FAILED;
+          pushSkipReason = 'no_active_devices';
+        } else {
+          // Keep PENDING so retries can deliver if a device token registers within the retry window.
+          pushStatus = NotificationDeliveryStatus.PENDING;
+          pushSkipReason = 'no_active_devices';
         }
-        pushStatus =
-          res.sentCount > 0 ? NotificationDeliveryStatus.SENT : NotificationDeliveryStatus.FAILED;
       }
     }
 
@@ -404,16 +417,21 @@ export class NotificationService {
       },
     });
 
+    this.logger.log(
+      `Notification ${notificationId} (${params.ipoName ?? 'general'}): push=${pushStatus}${pushSkipReason ? `(${pushSkipReason})` : ''}${activeDeviceCount !== null ? ` devices=${activeDeviceCount}` : ''}, email=${emailStatus}`,
+    );
+
     return { pushStatus, emailStatus };
   }
 
   /**
    * Retry recent notifications whose push or email delivery ended PENDING or FAILED
-   * (e.g. crash between DB commit and FCM send, or transient FCM/SMTP outage).
+   * (e.g. crash between DB commit and FCM send, missing device token at alert time,
+   * or transient FCM/SMTP outage).
    */
   async retryFailedDeliveries(now = new Date()): Promise<void> {
     const windowStart = new Date(now.getTime() - 24 * 3_600_000);
-    const retryBefore = new Date(now.getTime() - 10 * 60_000);
+    const retryBefore = new Date(now.getTime() - 5 * 60_000);
     const pending = await this.prisma.notification.findMany({
       where: {
         createdAt: { gte: windowStart },
@@ -501,6 +519,66 @@ export class NotificationService {
       status: 'ALLOTTED',
       allottedQuantity,
       isCorrection: wasNotAllotted,
+    };
+    const ipoName = ipo?.name ?? 'IPO';
+    const content = buildAllotmentNotificationContent(ipoName, [entry]);
+    const created = await this.createRecord(
+      {
+        userId,
+        ipoId,
+        ipoName,
+        dedupeKey: buildDedupeKey(userId, ipoId, [entry]),
+        type: content.type,
+        title: content.title,
+        body: content.body,
+        data: { ipoId, route: `/ipo/${ipoId}` },
+      },
+      tx,
+    );
+    if (!created) return null;
+    return { id: created.id, title: content.title, body: content.body, ipoName };
+  }
+
+  /**
+   * Helper for app-open/manual refresh flows: when a conclusive zero-share
+   * NOT_ALLOTTED record (ZERO_SHARES_ALLOTTED) is discovered, create the inbox
+   * & push notification immediately instead of leaving notifiedOutcome null for
+   * a later background watcher tick.
+   */
+  async markManualNotAllottedNotified(
+    userId: string,
+    ipoId: string,
+    savedPanId: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<{ id: string; title: string; body: string; ipoName: string } | null> {
+    const check = await tx.allotmentCheck.findUnique({
+      where: { savedPanId_ipoId: { savedPanId, ipoId } },
+      select: { notifiedOutcome: true, status: true, errorCode: true, hasApplied: true },
+    });
+    if (!check?.hasApplied || check.status !== AllotmentStatus.NOT_ALLOTTED) return null;
+    if (check.errorCode !== 'ZERO_SHARES_ALLOTTED') return null;
+    if (check.notifiedOutcome !== null) return null;
+
+    await tx.allotmentCheck.update({
+      where: { savedPanId_ipoId: { savedPanId, ipoId } },
+      data: { notifiedOutcome: 'NOT_ALLOTTED', notifiedAt: new Date() },
+    });
+
+    const [ipo, pans] = await Promise.all([
+      tx.iPO.findUnique({ where: { id: ipoId }, select: { name: true } }),
+      tx.savedPan.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, label: true },
+      }),
+    ]);
+    const idx = pans.findIndex((p) => p.id === savedPanId);
+    const label = pans[idx]?.label?.trim() || `PAN #${idx >= 0 ? idx + 1 : 1}`;
+    const entry: AllotmentOutcomeEntry = {
+      savedPanId,
+      displayLabel: label,
+      status: 'NOT_ALLOTTED',
+      allottedQuantity: 0,
     };
     const ipoName = ipo?.name ?? 'IPO';
     const content = buildAllotmentNotificationContent(ipoName, [entry]);
