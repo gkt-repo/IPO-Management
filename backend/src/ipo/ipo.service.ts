@@ -90,6 +90,11 @@ export class IpoService implements OnModuleInit {
       where: { status: AllotmentStatus.ALLOTTED },
       data: { hasApplied: true },
     });
+    // IPO.aspx is a blank ASP.NET web-service shell; repair rows saved with it to the public portal.
+    await this.prisma.iPO.updateMany({
+      where: { officialVerificationUrl: 'https://in.mpms.mufg.com/Initial_Offer/IPO.aspx' },
+      data: { officialVerificationUrl: 'https://in.mpms.mufg.com/Initial_Offer/public-issues.html' },
+    });
   }
 
   private extractIssuePrice(priceBand?: string | null): number | null {

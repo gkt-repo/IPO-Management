@@ -61,12 +61,16 @@ describe('IPO listing filters, legacy data repair, and multi-PAN aggregation', (
     expect(result.map((ipo) => ipo.id)).toEqual(['upcoming-soon', 'upcoming-later']);
   });
 
-  it('corrects only exact known-bad seeds without recreating or overwriting the catalogue', async () => {
+  it('corrects only exact known-bad seeds and repairs blank MUFG IPO.aspx URLs', async () => {
     await service.repairLegacySchedules();
-    expect(prisma.iPO.updateMany).toHaveBeenCalledTimes(4);
+    expect(prisma.iPO.updateMany).toHaveBeenCalledTimes(5);
     expect(prisma.iPO.updateMany).toHaveBeenCalledWith({
       where: { slug: 'ntpc-green-energy-limited', openDate: new Date('2026-11-04'), closeDate: new Date('2026-11-07') },
       data: { openDate: new Date('2024-11-19'), closeDate: new Date('2024-11-22'), allotmentDate: null, listingDate: null, listingPrice: null, currentPrice: null },
+    });
+    expect(prisma.iPO.updateMany).toHaveBeenCalledWith({
+      where: { officialVerificationUrl: 'https://in.mpms.mufg.com/Initial_Offer/IPO.aspx' },
+      data: { officialVerificationUrl: 'https://in.mpms.mufg.com/Initial_Offer/public-issues.html' },
     });
   });
 

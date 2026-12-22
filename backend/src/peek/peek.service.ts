@@ -496,7 +496,7 @@ export class PeekService {
             externalId: clientId,
             name,
             registrar: 'MUFG_INTIME',
-            officialVerificationUrl: 'https://in.mpms.mufg.com/Initial_Offer/IPO.aspx',
+            officialVerificationUrl: 'https://in.mpms.mufg.com/Initial_Offer/public-issues.html',
             issueType: name.toUpperCase().includes('SME') ? 'SME' : 'MAINBOARD',
           });
         }
@@ -565,7 +565,7 @@ export class PeekService {
     if (reg.includes('KFIN')) {
       return 'https://ipostatus.kfintech.com/';
     } else if (reg.includes('MUFG') || reg.includes('LINK')) {
-      return 'https://in.mpms.mufg.com/Initial_Offer/IPO.aspx';
+      return 'https://in.mpms.mufg.com/Initial_Offer/public-issues.html';
     } else if (reg.includes('BIGSHARE')) {
       return 'https://ipo.bigshareonline.com/IPO_Status.html';
     } else if (reg.includes('SKYLINE')) {

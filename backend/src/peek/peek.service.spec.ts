@@ -13,7 +13,7 @@ describe('PeekService', () => {
 
   it('should map official registrar URLs properly', () => {
     expect(service.getOfficialRegistrarUrl('KFINTECH')).toBe('https://ipostatus.kfintech.com/');
-    expect(service.getOfficialRegistrarUrl('MUFG_INTIME')).toBe('https://in.mpms.mufg.com/Initial_Offer/IPO.aspx');
+    expect(service.getOfficialRegistrarUrl('MUFG_INTIME')).toBe('https://in.mpms.mufg.com/Initial_Offer/public-issues.html');
     expect(service.getOfficialRegistrarUrl('BIGSHARE')).toBe('https://ipo.bigshareonline.com/IPO_Status.html');
   });
 
@@ -179,7 +179,7 @@ describe('registrar response validation', () => {
     jest.spyOn(svc, 'discoverMufgIpos').mockImplementation(async () => {
       (svc as any).mufgClientCache.set('other limited', '555');
       return [
-        { externalId: '555', name: 'Other Limited', registrar: 'MUFG_INTIME', officialVerificationUrl: 'https://in.mpms.mufg.com/Initial_Offer/IPO.aspx' },
+        { externalId: '555', name: 'Other Limited', registrar: 'MUFG_INTIME', officialVerificationUrl: 'https://in.mpms.mufg.com/Initial_Offer/public-issues.html' },
       ];
     });
     const missing = await svc.checkMufgDirect('ABCDE1234F', undefined, 'Unpublished IPO');
