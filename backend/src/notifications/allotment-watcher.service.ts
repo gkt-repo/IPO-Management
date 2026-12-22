@@ -1,0 +1,436 @@
+import { Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
+import { AllotmentStatus, IPO } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { PanService } from '../pan/pan.service';
+import { PeekService, RegistrarCheckResult } from '../peek/peek.service';
+import { IpoService } from '../ipo/ipo.service';
+import {
+  allotmentReadiness,
+  allotmentWatchWindow,
+  isAutoCheckableRegistrar,
+  isNumericRegistrarClientId,
+  WATCH_DISCOVERY_INTERVAL_MS,
+} from '../ipo/ipo-lifecycle';
+import { lockUser } from '../common/user-lock';
+import {
+  AllotmentOutcomeEntry,
+  buildAllotmentNotificationContent,
+  buildDedupeKey,
+  NotificationService,
+} from './notification.service';
+
+const WATCHER_TICK_MS = 15 * 60_000;
+const NOT_ALLOTTED_GRACE_MS = 60 * 60_000; // Wait until >= 1h past watch start (6 PM IST) for empty "not found" confirmation.
+const CHECK_CONCURRENCY = 3;
+
+export interface PendingNotificationDelivery {
+  id: string;
+  userId: string;
+  title: string;
+  body: string;
+  ipoName: string;
+  ipoId: string;
+}
+
+export function shouldNotifyNotAllotted(params: {
+  errorCode: string | null;
+  consecutiveNotAllotted: number;
+  ipoHasConfirmedAllotment: boolean;
+  listingPrice: number | null;
+  watchStartAt: Date;
+  now: Date;
+}): boolean {
+  if (params.errorCode === 'ZERO_SHARES_ALLOTTED') return true;
+  if (params.ipoHasConfirmedAllotment) return true;
+  if (params.consecutiveNotAllotted >= 2) {
+    if (params.listingPrice != null) return true;
+    return params.now.getTime() >= params.watchStartAt.getTime() + NOT_ALLOTTED_GRACE_MS;
+  }
+  return false;
+}
+
+@Injectable()
+export class AllotmentWatcherService implements OnModuleDestroy {
+  private readonly logger = new Logger(AllotmentWatcherService.name);
+  private timer?: ReturnType<typeof setInterval>;
+  private inFlight?: Promise<void>;
+  private lastDiscoveryAttemptAt = 0;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly panService: PanService,
+    private readonly peekService: PeekService,
+    private readonly notificationService: NotificationService,
+    @Optional() private readonly ipoService?: IpoService,
+  ) {}
+
+  private get enabled(): boolean {
+    const raw = (process.env.ALLOTMENT_WATCHER_ENABLED ?? 'true').trim().toLowerCase();
+    return raw !== 'false' && raw !== '0';
+  }
+
+  start() {
+    if (!this.enabled) {
+      this.logger.log('Allotment notification watcher disabled via ALLOTMENT_WATCHER_ENABLED.');
+      return Promise.resolve();
+    }
+    this.timer ??= setInterval(() => {
+      void this.runIfDue();
+    }, WATCHER_TICK_MS);
+    this.timer.unref();
+    return this.runIfDue();
+  }
+
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  runIfDue(now = new Date()): Promise<void> {
+    if (!this.enabled) return Promise.resolve();
+    if (this.inFlight) return this.inFlight;
+    this.inFlight = this.executeCycle(now)
+      .catch((err: any) => {
+        this.logger.warn(`Allotment watcher cycle failed: ${err?.message ?? 'unknown error'}`);
+      })
+      .finally(() => {
+        this.inFlight = undefined;
+      });
+    return this.inFlight;
+  }
+
+  async executeCycle(now = new Date()): Promise<void> {
+    // 1. Fetch active IPOs with at least one applied check that still needs polling or notification.
+    const candidateIpos = await this.prisma.iPO.findMany({
+      where: {
+        isActive: true,
+        checks: {
+          some: {
+            hasApplied: true,
+            OR: [
+              { notifiedOutcome: null },
+              {
+                status: AllotmentStatus.ALLOTTED,
+                notifiedOutcome: { not: 'ALLOTTED' },
+              },
+            ],
+          },
+        },
+      },
+    });
+
+    if (candidateIpos.length === 0) return;
+
+    // 2. Keep only KFintech / MUFG IPOs inside their active watch window.
+    const activeIpos: { ipo: IPO; startAt: Date; intervalMs: number }[] = [];
+    for (const ipo of candidateIpos) {
+      if (!isAutoCheckableRegistrar(ipo.registrar)) continue;
+      const window = allotmentWatchWindow(ipo, now);
+      if (!window.active) continue;
+      const readiness = allotmentReadiness(ipo, now);
+      if ('reason' in readiness) continue;
+      activeIpos.push({ ipo, startAt: window.startAt, intervalMs: window.intervalMs });
+    }
+
+    if (activeIpos.length === 0) return;
+
+    // 3. Phase 1 — Discovery Gate: never send PANs until numeric registrar clientId is confirmed.
+    const missingClientIds = activeIpos
+      .filter(({ ipo }) => !isNumericRegistrarClientId(ipo.externalId))
+      .map(({ ipo }) => ipo.id);
+
+    if (
+      missingClientIds.length > 0 &&
+      this.ipoService &&
+      now.getTime() - this.lastDiscoveryAttemptAt >= WATCH_DISCOVERY_INTERVAL_MS
+    ) {
+      this.lastDiscoveryAttemptAt = now.getTime();
+      try {
+        await this.ipoService.syncDynamicCataloguesIfDue();
+        const refreshed = await this.prisma.iPO.findMany({
+          where: { id: { in: missingClientIds } },
+        });
+        const byId = new Map(refreshed.map((i) => [i.id, i]));
+        for (const item of activeIpos) {
+          const updated = byId.get(item.ipo.id);
+          if (updated) item.ipo = updated;
+        }
+      } catch (err: any) {
+        this.logger.warn(`Watcher registrar discovery failed: ${err?.message ?? 'unknown error'}`);
+      }
+    }
+
+    // 4. Phase 2 — Targeted checks + per-user grouped notification evaluation.
+    for (const { ipo, startAt, intervalMs } of activeIpos) {
+      if (!isNumericRegistrarClientId(ipo.externalId)) continue;
+      await this.processIpo(ipo, startAt, intervalMs, now);
+    }
+  }
+
+  private async processIpo(ipo: IPO, watchStartAt: Date, intervalMs: number, now: Date) {
+    const checks = await this.prisma.allotmentCheck.findMany({
+      where: {
+        ipoId: ipo.id,
+        hasApplied: true,
+        OR: [
+          { notifiedOutcome: null },
+          {
+            status: AllotmentStatus.ALLOTTED,
+            notifiedOutcome: { not: 'ALLOTTED' },
+          },
+        ],
+      },
+      include: {
+        savedPan: {
+          select: { id: true, userId: true },
+        },
+      },
+    });
+
+    if (checks.length === 0) return;
+
+    const cutoff = new Date(now.getTime() - intervalMs);
+    const dueByUser = new Map<string, string[]>();
+    const affectedUserIds = new Set<string>();
+
+    for (const check of checks) {
+      const userId = check.savedPan.userId;
+      affectedUserIds.add(userId);
+      if (check.status === AllotmentStatus.ALLOTTED) continue;
+      if (check.lastAutoCheckedAt && check.lastAutoCheckedAt > cutoff) continue;
+
+      const list = dueByUser.get(userId) ?? [];
+      list.push(check.savedPanId);
+      dueByUser.set(userId, list);
+    }
+
+    // Decrypt and query only due PANs with bounded concurrency.
+    const tasks: { userId: string; savedPanId: string; rawPan: string }[] = [];
+    for (const [userId, panIds] of dueByUser.entries()) {
+      const decrypted = await this.panService.getDecryptedPansForInternalJob(userId, panIds);
+      for (const pan of decrypted) {
+        tasks.push({ userId, savedPanId: pan.id, rawPan: pan.rawPan });
+      }
+    }
+
+    for (let i = 0; i < tasks.length; i += CHECK_CONCURRENCY) {
+      await Promise.all(
+        tasks.slice(i, i + CHECK_CONCURRENCY).map(async (task) => {
+          try {
+            const result = await this.peekService.checkAllotment(
+              task.rawPan,
+              ipo.name,
+              ipo.registrar,
+              ipo.externalId ?? undefined,
+            );
+            await this.persistAutoResult(task.userId, task.savedPanId, ipo.id, result, now);
+          } catch (err: any) {
+            this.logger.warn(`Watcher check error for IPO ${ipo.id}: ${err?.message ?? 'unknown'}`);
+          }
+        }),
+      );
+    }
+
+    // Check if any PAN on this IPO has confirmed ALLOTTED (proves registrar data is live).
+    const confirmedAllottedCount = await this.prisma.allotmentCheck.count({
+      where: { ipoId: ipo.id, status: AllotmentStatus.ALLOTTED },
+    });
+    const ipoHasConfirmedAllotment = confirmedAllottedCount > 0;
+
+    // Evaluate and create grouped notifications atomically per user, then deliver outside the lock.
+    const deliveries: PendingNotificationDelivery[] = [];
+    for (const userId of affectedUserIds) {
+      const pending = await this.prepareUserNotification(
+        userId,
+        ipo,
+        watchStartAt,
+        ipoHasConfirmedAllotment,
+        now,
+      );
+      if (pending) deliveries.push(pending);
+    }
+
+    for (const delivery of deliveries) {
+      await this.notificationService.deliverNotification(delivery.id, {
+        userId: delivery.userId,
+        title: delivery.title,
+        body: delivery.body,
+        ipoName: delivery.ipoName,
+        data: { ipoId: delivery.ipoId, route: `/ipo/${delivery.ipoId}` },
+      });
+    }
+  }
+
+  private async persistAutoResult(
+    userId: string,
+    savedPanId: string,
+    ipoId: string,
+    result: RegistrarCheckResult,
+    now: Date,
+  ) {
+    await this.prisma.$transaction(async (tx) => {
+      await lockUser(tx, userId);
+
+      const pan = await tx.savedPan.findFirst({
+        where: { id: savedPanId, userId },
+        select: { id: true },
+      });
+      if (!pan) return;
+
+      const existing = await tx.allotmentCheck.findUnique({
+        where: { savedPanId_ipoId: { savedPanId, ipoId } },
+      });
+      if (!existing?.hasApplied || existing.status === AllotmentStatus.ALLOTTED) return;
+
+      const nextStreak =
+        result.status === AllotmentStatus.NOT_ALLOTTED
+          ? existing.consecutiveNotAllotted + 1
+          : 0;
+
+      const statusChanged = existing.status !== result.status;
+      const attemptChanged =
+        existing.latestAttemptStatus !== result.status ||
+        existing.errorCode !== (result.errorCode ?? null);
+
+      await tx.allotmentCheck.update({
+        where: { savedPanId_ipoId: { savedPanId, ipoId } },
+        data: {
+          status: result.status,
+          allottedQuantity: result.sharesAllotted,
+          latestAttemptStatus: result.status,
+          source: result.source,
+          checkedAt: now,
+          lastAutoCheckedAt: now,
+          consecutiveNotAllotted: nextStreak,
+          errorCode: result.errorCode ?? null,
+          diagnosticMessage: result.message,
+        },
+      });
+
+      if (statusChanged || attemptChanged) {
+        await tx.allotmentHistory.create({
+          data: {
+            savedPanId,
+            ipoId,
+            status: result.status,
+            allottedQuantity: result.sharesAllotted,
+            source: result.source,
+            errorCode: result.errorCode ?? null,
+            diagnosticMessage: result.message,
+          },
+        });
+      }
+    });
+  }
+
+  private async prepareUserNotification(
+    userId: string,
+    ipo: IPO,
+    watchStartAt: Date,
+    ipoHasConfirmedAllotment: boolean,
+    now: Date,
+  ): Promise<PendingNotificationDelivery | null> {
+    return this.prisma.$transaction(async (tx) => {
+      await lockUser(tx, userId);
+
+      const userPans = await tx.savedPan.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, label: true },
+      });
+      if (userPans.length === 0) return null;
+
+      const labelByPanId = new Map(
+        userPans.map((p, idx) => [
+          p.id,
+          p.label?.trim() ? p.label.trim() : `PAN #${idx + 1}`,
+        ]),
+      );
+
+      const checks = await tx.allotmentCheck.findMany({
+        where: {
+          savedPanId: { in: userPans.map((p) => p.id) },
+          ipoId: ipo.id,
+          hasApplied: true,
+        },
+      });
+
+      const orderByPan = new Map(userPans.map((p, idx) => [p.id, idx]));
+      checks.sort((a, b) => (orderByPan.get(a.savedPanId) ?? 0) - (orderByPan.get(b.savedPanId) ?? 0));
+
+      const entries: AllotmentOutcomeEntry[] = [];
+      for (const check of checks) {
+        if (check.status === AllotmentStatus.ALLOTTED && check.notifiedOutcome !== 'ALLOTTED') {
+          entries.push({
+            savedPanId: check.savedPanId,
+            displayLabel: labelByPanId.get(check.savedPanId) ?? 'PAN #1',
+            status: 'ALLOTTED',
+            allottedQuantity: check.allottedQuantity,
+            isCorrection: check.notifiedOutcome === 'NOT_ALLOTTED',
+          });
+        } else if (
+          check.status === AllotmentStatus.NOT_ALLOTTED &&
+          check.notifiedOutcome === null &&
+          shouldNotifyNotAllotted({
+            errorCode: check.errorCode,
+            consecutiveNotAllotted: check.consecutiveNotAllotted,
+            ipoHasConfirmedAllotment,
+            listingPrice: ipo.listingPrice,
+            watchStartAt,
+            now,
+          })
+        ) {
+          entries.push({
+            savedPanId: check.savedPanId,
+            displayLabel: labelByPanId.get(check.savedPanId) ?? 'PAN #1',
+            status: 'NOT_ALLOTTED',
+            allottedQuantity: 0,
+          });
+        }
+      }
+
+      if (entries.length === 0) return null;
+
+      const content = buildAllotmentNotificationContent(ipo.name, entries);
+      const dedupeKey = buildDedupeKey(userId, ipo.id, entries);
+
+      const record = await this.notificationService.createRecord(
+        {
+          userId,
+          ipoId: ipo.id,
+          ipoName: ipo.name,
+          dedupeKey,
+          type: content.type,
+          title: content.title,
+          body: content.body,
+          data: { ipoId: ipo.id, route: `/ipo/${ipo.id}` },
+        },
+        tx,
+      );
+
+      for (const entry of entries) {
+        await tx.allotmentCheck.updateMany({
+          where: {
+            savedPanId: entry.savedPanId,
+            ipoId: ipo.id,
+            hasApplied: true,
+          },
+          data: {
+            notifiedOutcome: entry.status,
+            notifiedAt: now,
+          },
+        });
+      }
+
+      if (!record) return null;
+
+      return {
+        id: record.id,
+        userId,
+        title: content.title,
+        body: content.body,
+        ipoName: ipo.name,
+        ipoId: ipo.id,
+      };
+    });
+  }
+}

@@ -60,3 +60,33 @@ def test_mufg_unrecognized_payload_is_failure(payload):
 def test_mufg_invalid_share_count_is_failure(value):
     result = LinkIntimeAdapter._parse_result([{'ALLOT': value}])
     assert result.status is AllotmentStatus.LOOKUP_FAILED
+
+
+def test_kfin_404_record_not_found_is_not_applied(monkeypatch):
+    import asyncio
+    import httpx
+    from app.registrars.base import IPORef
+
+    class _FakeResponse:
+        status_code = 404
+        text = '{"message":"record not found"}'
+
+        def raise_for_status(self):
+            raise httpx.HTTPStatusError("404", request=httpx.Request("GET", "https://example.com"), response=self)
+
+        def json(self):
+            return {"message": "Record not found"}
+
+    class _FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, *args, **kwargs):
+            return _FakeResponse()
+
+    monkeypatch.setattr("app.registrars.kfintech.make_client", lambda *a, **kw: _FakeClient())
+    result = asyncio.run(KFintechAdapter().check("ABCDE1234F", IPORef("kfintech", "123", "Test IPO")))
+    assert result.status is AllotmentStatus.NOT_APPLIED

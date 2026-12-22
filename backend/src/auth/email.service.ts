@@ -91,4 +91,52 @@ export class EmailService {
       throw new Error('Unable to deliver the password reset email.');
     }
   }
+
+  async sendAllotmentNotification(params: {
+    toEmail: string;
+    recipientName: string;
+    title: string;
+    body: string;
+    ipoName?: string;
+  }): Promise<void> {
+    if (!this.transporter) {
+      throw new Error('Notification email service is not configured.');
+    }
+
+    const safeName = this.escapeHtml(params.recipientName);
+    const safeTitle = this.escapeHtml(params.title);
+    const safeBody = this.escapeHtml(params.body);
+    const safeIpo = params.ipoName ? this.escapeHtml(params.ipoName) : null;
+    const subject = params.title;
+    const text = `Hello ${params.recipientName},\n\n${params.title}\n${params.body}\n\nOpen the IPO Allotment Tracker app to view full details.\n\nIPO Allotment Tracker`;
+    const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background: #ffffff;">
+        <h2 style="color: #0f172a; margin: 0 0 6px;">IPO Allotment Tracker</h2>
+        ${safeIpo ? `<p style="color: #64748b; font-size: 13px; margin: 0 0 18px;">${safeIpo}</p>` : ''}
+        <p style="color: #475569; font-size: 15px;">Hello <strong>${safeName}</strong>,</p>
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; margin: 18px 0;">
+          <h3 style="color: #0f172a; margin: 0 0 6px; font-size: 16px;">${safeTitle}</h3>
+          <p style="color: #334155; margin: 0; font-size: 14px; line-height: 1.5;">${safeBody}</p>
+        </div>
+        <p style="color: #64748b; font-size: 13px;">Open the IPO Allotment Tracker app to view full details and verify on the official registrar portal.</p>
+        <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
+        <p style="color: #94a3b8; font-size: 12px; text-align: center;">&copy; ${new Date().getFullYear()} IPO Allotment Tracker</p>
+      </div>
+    `;
+
+    try {
+      await this.transporter.sendMail({
+        from: this.fromAddress,
+        to: params.toEmail,
+        subject,
+        text,
+        html,
+      });
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : 'SMTP_ERROR';
+      this.logger.error(`Allotment email delivery failed (${code})`);
+      throw new Error('Unable to deliver the allotment notification email.');
+    }
+  }
 }

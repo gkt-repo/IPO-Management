@@ -8,11 +8,13 @@ import { RefreshService } from '../refresh/refresh.service';
 import { RefreshController } from '../refresh/refresh.controller';
 import { PanModule } from '../pan/pan.module';
 import { PeekModule } from '../peek/peek.module';
+import { NotificationsModule } from '../notifications/notifications.module';
+import { AllotmentWatcherService } from '../notifications/allotment-watcher.service';
 
 @Module({
-  imports: [PanModule, PeekModule],
+  imports: [PanModule, PeekModule, NotificationsModule],
   controllers: [IpoController, RefreshController],
-  providers: [CatalogueService, GmpService, IpoService, MarketPriceService, RefreshService],
-  exports: [IpoService, MarketPriceService, RefreshService, GmpService],
+  providers: [CatalogueService, GmpService, IpoService, MarketPriceService, RefreshService, AllotmentWatcherService],
+  exports: [IpoService, MarketPriceService, RefreshService, GmpService, AllotmentWatcherService],
 })
 export class IpoModule {}

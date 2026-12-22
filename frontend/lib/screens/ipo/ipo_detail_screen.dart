@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../core/api/api_client.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/models/ipo_model.dart';
+import '../../core/services/notification_service.dart';
 import '../../core/utils/formatters.dart';
 import '../../providers/account_session_provider.dart';
 import '../../providers/ipo_provider.dart';
@@ -41,6 +43,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
   late final PageController _pageController;
   int? _animatingToPage;
   bool _isNiiExpanded = false;
+  bool _viewAllPans = false;
 
   @override
   void initState() {
@@ -298,32 +301,41 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
     );
   }
 
-  Widget _buildStatusBanner() {
+  Widget _buildStatusBanner({
+    required AllotmentStatusEnum status,
+    required int? allottedQuantity,
+    required int appliedPanCount,
+    required int allottedPanCount,
+    required DateTime? lastCheckedAt,
+    required String? diagnosticMessage,
+    PanIpoCheckModel? filteredPanCheck,
+    PanIpoCheckModel? dashboardPanCheck,
+  }) {
     final palette = context.palette;
-    final visuals = statusVisuals(_currentStatus, palette: palette);
+    final visuals = statusVisuals(status, palette: palette);
     final String title;
     final String sub;
 
-    switch (_currentStatus) {
+    switch (status) {
       case AllotmentStatusEnum.allotted:
         final panSuffix =
-            _allottedPanCount > 1 ? ' across $_allottedPanCount PANs' : '';
-        title = _allottedQuantity != null && _allottedQuantity! > 0
-            ? '$_allottedQuantity Shares Allotted$panSuffix!'
+            allottedPanCount > 1 ? ' across $allottedPanCount PANs' : '';
+        title = allottedQuantity != null && allottedQuantity > 0
+            ? '$allottedQuantity Shares Allotted$panSuffix!'
             : 'Allotment Confirmed$panSuffix';
         sub = 'Automated check verified against registrar records.';
       case AllotmentStatusEnum.notAllotted:
         title = 'No Shares Allotted';
         sub =
-            'A conclusive check confirmed zero shares allotted for the applied PAN${_appliedPanCount > 1 ? 's' : ''}.';
+            'A conclusive check confirmed zero shares allotted for the applied PAN${appliedPanCount > 1 ? 's' : ''}.';
       case AllotmentStatusEnum.pending:
         title = 'Allotment Pending';
-        sub = _diagnosticMessage?.trim().isNotEmpty == true
-            ? _diagnosticMessage!
+        sub = diagnosticMessage?.trim().isNotEmpty == true
+            ? diagnosticMessage!
             : 'Allotment result is not confirmed yet. Verify it on the registrar portal.';
       case AllotmentStatusEnum.lookupFailed:
         title = 'Automated Lookup Inconclusive';
-        sub = _diagnosticMessage ??
+        sub = diagnosticMessage ??
             'A technical failure or anti-automation barrier prevented lookup. Never assumed non-allotted.';
       case AllotmentStatusEnum.notSupported:
         title = 'Registrar Not Supported';
@@ -331,8 +343,9 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
             'Automated check is not supported for this registrar. Please verify via the official registrar page below.';
       case AllotmentStatusEnum.notApplied:
         title = 'Not Applied';
-        sub =
-            'No PAN is marked as applied for this IPO yet. Toggle any PAN below to track allotment.';
+        sub = filteredPanCheck != null
+            ? '${filteredPanCheck.shortLabel} is not marked as applied for this IPO yet. Toggle it below to track allotment.'
+            : 'No PAN is marked as applied for this IPO yet. Toggle any PAN below to track allotment.';
     }
 
     return Container(
@@ -372,7 +385,9 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                           letterSpacing: -0.2,
                         ),
                       ),
-                      if (_appliedPanCount > 0 && _panChecks.isNotEmpty)
+                      if (filteredPanCheck == null &&
+                          appliedPanCount > 0 &&
+                          _panChecks.isNotEmpty)
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 7,
@@ -386,12 +401,51 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                             ),
                           ),
                           child: Text(
-                            'Applied ($_appliedPanCount/${_panChecks.length})',
+                            'Applied ($appliedPanCount/${_panChecks.length})',
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
                               color: palette.textPrimary,
                               fontFeatures: tabularFigures,
+                            ),
+                          ),
+                        ),
+                      if (dashboardPanCheck != null && _panChecks.length > 1)
+                        Material(
+                          color: palette.surface,
+                          borderRadius: BorderRadius.circular(20),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(20),
+                            onTap: () =>
+                                setState(() => _viewAllPans = !_viewAllPans),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2.5,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: palette.primaryFg.withValues(
+                                    alpha: 0.35,
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    filteredPanCheck != null
+                                        ? '${filteredPanCheck.shortLabel} · Show all'
+                                        : 'Filter: ${dashboardPanCheck.shortLabel}',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.primaryFg,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -406,7 +460,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                     height: 1.38,
                   ),
                 ),
-                if (_lastCheckedAt != null) ...[
+                if (lastCheckedAt != null) ...[
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -418,7 +472,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(
-                          'Checked ${DateFormat('dd MMM yyyy, hh:mm a').format(_lastCheckedAt!.toLocal())}',
+                          'Checked ${DateFormat('dd MMM yyyy, hh:mm a').format(lastCheckedAt.toLocal())}',
                           style: TextStyle(
                             fontSize: 11,
                             color: palette.textSecondary,
@@ -1061,7 +1115,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
     );
   }
 
-  Widget _buildPanApplicationsCard() {
+  Widget _buildPanApplicationsCard({String? highlightedPanId}) {
     final palette = context.palette;
     return Card(
       shape: RoundedRectangleBorder(
@@ -1155,6 +1209,8 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                       border: Border.all(
                         color: isAllotted
                             ? palette.success.withValues(alpha: 0.35)
+                            : check.panId == highlightedPanId
+                            ? palette.primaryFg.withValues(alpha: 0.45)
                             : palette.border,
                       ),
                     ),
@@ -1273,6 +1329,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                                     setState(
                                       () => _togglingPanIds.add(check.panId),
                                     );
+                                    final wasApplied = check.hasApplied;
                                     final ok = await ref
                                         .read(ipoListProvider.notifier)
                                         .toggleApplied(
@@ -1283,6 +1340,12 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                                     setState(
                                       () => _togglingPanIds.remove(check.panId),
                                     );
+                                    if (ok && !wasApplied) {
+                                      unawaited(
+                                        NotificationService.instance
+                                            .requestPermissionAndSync(),
+                                      );
+                                    }
                                     if (!ok) {
                                       ScaffoldMessenger.of(context)
                                           .showSnackBar(
@@ -1340,15 +1403,19 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
     );
   }
 
-  Widget _buildAllotmentProfitDetailCard() {
+  Widget _buildAllotmentProfitDetailCard({
+    required AllotmentStatusEnum status,
+    required int? allottedQuantity,
+    required bool isFilteredToSinglePan,
+  }) {
     if (_ipo == null ||
-        _currentStatus != AllotmentStatusEnum.allotted ||
-        _allottedQuantity == null ||
-        _allottedQuantity! <= 0) {
+        status != AllotmentStatusEnum.allotted ||
+        allottedQuantity == null ||
+        allottedQuantity <= 0) {
       return const SizedBox.shrink();
     }
     final palette = context.palette;
-    final shares = _allottedQuantity!;
+    final shares = allottedQuantity;
     final issuePrice = _ipo!.effectiveIssuePrice;
     final listingPrice = _ipo!.effectiveListingPrice;
     final cmp = _ipo!.currentPrice;
@@ -1480,7 +1547,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
               const SizedBox(height: 10),
             ],
             _buildDetailRow('Total Shares Allotted', '$shares Shares'),
-            if (allottedPans.length > 1)
+            if (!isFilteredToSinglePan && allottedPans.length > 1)
               ...allottedPans.map(
                 (p) => _buildDetailRow(
                   '  • ${p.shortLabel}',
@@ -1647,7 +1714,10 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
     );
   }
 
-  Widget _buildHistoryCard(bool isRefreshing) {
+  Widget _buildHistoryCard(
+    bool isRefreshing,
+    List<AllotmentHistoryItemModel> history,
+  ) {
     final palette = context.palette;
 
     return Card(
@@ -1697,7 +1767,7 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
               ],
             ),
             const Divider(height: 12),
-            if (_history.isEmpty)
+            if (history.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 child: Text(
@@ -1709,10 +1779,10 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
               ListView.separated(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                itemCount: _history.length,
+                itemCount: history.length,
                 separatorBuilder: (_, _) => const Divider(height: 16),
                 itemBuilder: (context, idx) {
-                  final item = _history[idx];
+                  final item = history[idx];
                   final visuals = statusVisuals(item.status, palette: palette);
                   final diag = item.diagnosticMessage != null
                       ? ' • ${item.diagnosticMessage}'
@@ -1783,10 +1853,13 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
     );
   }
 
-  Widget _buildSectionSwitcher() {
+  Widget _buildSectionSwitcher({
+    required int appliedPanCount,
+    required AllotmentStatusEnum status,
+  }) {
     final palette = context.palette;
-    final hasDot = _appliedPanCount > 0;
-    final dotColor = _currentStatus == AllotmentStatusEnum.allotted
+    final hasDot = appliedPanCount > 0;
+    final dotColor = status == AllotmentStatusEnum.allotted
         ? palette.success
         : palette.primaryFg;
 
@@ -1925,8 +1998,17 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
   Widget _buildApplicationSection(
     BuildContext context,
     String registrarName,
-    bool isRefreshing,
-  ) {
+    bool isRefreshing, {
+    required AllotmentStatusEnum status,
+    required int? allottedQuantity,
+    required int appliedPanCount,
+    required int allottedPanCount,
+    required DateTime? lastCheckedAt,
+    required String? diagnosticMessage,
+    required List<AllotmentHistoryItemModel> history,
+    PanIpoCheckModel? filteredPanCheck,
+    PanIpoCheckModel? dashboardPanCheck,
+  }) {
     final palette = context.palette;
     return RefreshIndicator(
       color: palette.primaryFg,
@@ -1938,14 +2020,29 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildStatusBanner(),
-            _buildAllotmentProfitDetailCard(),
+            _buildStatusBanner(
+              status: status,
+              allottedQuantity: allottedQuantity,
+              appliedPanCount: appliedPanCount,
+              allottedPanCount: allottedPanCount,
+              lastCheckedAt: lastCheckedAt,
+              diagnosticMessage: diagnosticMessage,
+              filteredPanCheck: filteredPanCheck,
+              dashboardPanCheck: dashboardPanCheck,
+            ),
+            _buildAllotmentProfitDetailCard(
+              status: status,
+              allottedQuantity: allottedQuantity,
+              isFilteredToSinglePan: filteredPanCheck != null,
+            ),
             const SizedBox(height: 14),
-            _buildPanApplicationsCard(),
+            _buildPanApplicationsCard(
+              highlightedPanId: filteredPanCheck?.panId,
+            ),
             const SizedBox(height: 14),
             _buildRegistrarVerificationCard(registrarName),
             const SizedBox(height: 14),
-            _buildHistoryCard(isRefreshing),
+            _buildHistoryCard(isRefreshing, history),
           ],
         ),
       ),
@@ -1960,6 +2057,41 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
         _loadDetails(silent: true);
       }
     });
+    ref.listen(ipoListProvider.select((s) => s.selectedPanId), (
+      previous,
+      next,
+    ) {
+      if (previous != next && _viewAllPans && mounted) {
+        setState(() => _viewAllPans = false);
+      }
+    });
+
+    final dashboardSelectedPanId = ref.watch(
+      ipoListProvider.select((s) => s.selectedPanId),
+    );
+    final dashboardPanCheck = dashboardSelectedPanId != null
+        ? _panChecks.where((c) => c.panId == dashboardSelectedPanId).firstOrNull
+        : null;
+    final filteredPanCheck = !_viewAllPans ? dashboardPanCheck : null;
+    final effectiveStatus = filteredPanCheck?.status ?? _currentStatus;
+    final effectiveAllottedQuantity = filteredPanCheck != null
+        ? filteredPanCheck.allottedQuantity
+        : _allottedQuantity;
+    final effectiveLastCheckedAt = filteredPanCheck != null
+        ? filteredPanCheck.lastCheckedAt
+        : _lastCheckedAt;
+    final effectiveDiagnosticMessage = filteredPanCheck != null
+        ? filteredPanCheck.diagnosticMessage
+        : _diagnosticMessage;
+    final effectiveAppliedPanCount = filteredPanCheck != null
+        ? (filteredPanCheck.hasApplied ? 1 : 0)
+        : _appliedPanCount;
+    final effectiveAllottedPanCount = filteredPanCheck != null
+        ? (filteredPanCheck.status == AllotmentStatusEnum.allotted ? 1 : 0)
+        : _allottedPanCount;
+    final effectiveHistory = filteredPanCheck != null
+        ? _history.where((h) => h.savedPanId == filteredPanCheck.panId).toList()
+        : _history;
 
     final registrarName = formatRegistrar(_ipo?.registrar);
     final isRefreshing = ref.watch(refreshJobProvider).isRefreshing;
@@ -2036,7 +2168,10 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildSectionSwitcher(),
+                  _buildSectionSwitcher(
+                    appliedPanCount: effectiveAppliedPanCount,
+                    status: effectiveStatus,
+                  ),
                   Expanded(
                     child: PageView(
                       controller: _pageController,
@@ -2056,6 +2191,15 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
                           context,
                           registrarName,
                           isRefreshing,
+                          status: effectiveStatus,
+                          allottedQuantity: effectiveAllottedQuantity,
+                          appliedPanCount: effectiveAppliedPanCount,
+                          allottedPanCount: effectiveAllottedPanCount,
+                          lastCheckedAt: effectiveLastCheckedAt,
+                          diagnosticMessage: effectiveDiagnosticMessage,
+                          history: effectiveHistory,
+                          filteredPanCheck: filteredPanCheck,
+                          dashboardPanCheck: dashboardPanCheck,
                         ),
                       ],
                     ),

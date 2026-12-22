@@ -70,3 +70,93 @@ export function ipoLifecycle(ipo: Schedule, now = new Date()): IpoLifecycle {
   if (opens && closes && now >= opens && now < closes) return 'OPEN';
   return 'UNKNOWN';
 }
+
+const IST_OFFSET_MS = 330 * 60_000;
+const DAY_MS = 86_400_000;
+export const WATCH_PEAK_INTERVAL_MS = 30 * 60_000;
+export const WATCH_SPILLOVER_INTERVAL_MS = 60 * 60_000;
+export const WATCH_DISCOVERY_INTERVAL_MS = 15 * 60_000;
+export const WATCH_FALLBACK_DURATION_MS = 72 * 3_600_000;
+
+export function istDayKey(date: Date): string {
+  return new Date(date.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+export function isAutoCheckableRegistrar(registrar?: string | null): boolean {
+  const reg = (registrar || '').toUpperCase();
+  return reg.includes('KFIN') || reg.includes('MUFG') || reg.includes('LINK');
+}
+
+export function isNumericRegistrarClientId(externalId?: string | null): boolean {
+  return !!externalId && /^\d+$/.test(externalId);
+}
+
+export type AllotmentWatchWindow =
+  | {
+      active: true;
+      startAt: Date;
+      stopAt: Date;
+      intervalMs: number;
+      isPeak: boolean;
+    }
+  | {
+      active: false;
+      reason: 'NO_SCHEDULE' | 'BEFORE_WINDOW' | 'AFTER_WINDOW';
+      startAt: Date | null;
+      stopAt: Date | null;
+    };
+
+/**
+ * Automatic allotment notification polling window in IST.
+ *
+ * Starts at 5:00 PM IST on allotmentDate (or closeDate + 1 IST calendar day
+ * when the exchange feed omits allotmentDate), polls every 30 min on the
+ * starting evening and every 60 min afterwards, and stops after listingDate + 1
+ * IST day (or 72 hours after start, whichever is later).
+ */
+export function allotmentWatchWindow(
+  ipo: Schedule & { allotmentDate?: Date | null },
+  now = new Date(),
+): AllotmentWatchWindow {
+  let startAt: Date | null = null;
+  if (ipo.allotmentDate && Number.isFinite(ipo.allotmentDate.getTime())) {
+    const istDay = istDayKey(ipo.allotmentDate);
+    startAt = biddingTime(new Date(`${istDay}T00:00:00Z`), 17);
+  } else if (ipo.closeDate && Number.isFinite(ipo.closeDate.getTime())) {
+    const closeDay = istDayKey(ipo.closeDate);
+    const nextDay = new Date(Date.parse(`${closeDay}T00:00:00Z`) + DAY_MS);
+    startAt = biddingTime(nextDay, 17);
+  }
+
+  if (!startAt) {
+    return { active: false, reason: 'NO_SCHEDULE', startAt: null, stopAt: null };
+  }
+
+  let listingStopMs = 0;
+  if (ipo.listingDate && Number.isFinite(ipo.listingDate.getTime())) {
+    const listingDay = istDayKey(ipo.listingDate);
+    const listingStart = biddingTime(new Date(`${listingDay}T00:00:00Z`), 0);
+    if (listingStart) {
+      // End of (listingDate + 1 IST calendar day)
+      listingStopMs = listingStart.getTime() + 2 * DAY_MS;
+    }
+  }
+
+  const stopAt = new Date(Math.max(startAt.getTime() + WATCH_FALLBACK_DURATION_MS, listingStopMs));
+
+  if (now < startAt) {
+    return { active: false, reason: 'BEFORE_WINDOW', startAt, stopAt };
+  }
+  if (now > stopAt) {
+    return { active: false, reason: 'AFTER_WINDOW', startAt, stopAt };
+  }
+
+  const isPeak = istDayKey(now) === istDayKey(startAt);
+  return {
+    active: true,
+    startAt,
+    stopAt,
+    intervalMs: isPeak ? WATCH_PEAK_INTERVAL_MS : WATCH_SPILLOVER_INTERVAL_MS,
+    isPeak,
+  };
+}

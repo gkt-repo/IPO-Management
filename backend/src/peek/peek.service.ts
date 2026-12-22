@@ -195,24 +195,30 @@ export class PeekService {
   private mapPeekStatus(data: any): RegistrarCheckResult {
     const statusStr = (data.status || '').toLowerCase();
     let status: AllotmentStatus = AllotmentStatus.LOOKUP_FAILED;
+    let errorCode: string | undefined;
+    const rawQuantity = this.shareCount(data.shares_allotted);
 
     if (statusStr === 'allotted') {
       status = AllotmentStatus.ALLOTTED;
-    } else if (statusStr === 'not_allotted' || statusStr === 'not_applied') {
+    } else if (statusStr === 'not_applied') {
       status = AllotmentStatus.NOT_ALLOTTED;
+      errorCode = 'NO_RECORD_FOUND';
+    } else if (statusStr === 'not_allotted') {
+      status = AllotmentStatus.NOT_ALLOTTED;
+      errorCode = rawQuantity === 0 ? 'ZERO_SHARES_ALLOTTED' : 'NO_RECORD_FOUND';
     } else if (statusStr === 'lookup_failed') {
       status = AllotmentStatus.LOOKUP_FAILED;
     }
 
-    const quantity = this.shareCount(data.shares_allotted);
-    if (status === AllotmentStatus.ALLOTTED && (quantity === null || quantity === 0)) {
+    if (status === AllotmentStatus.ALLOTTED && (rawQuantity === null || rawQuantity === 0)) {
       return this.invalidResponse('PEEK_SERVICE');
     }
     return {
       status,
-      sharesAllotted: quantity,
+      sharesAllotted: status === AllotmentStatus.NOT_ALLOTTED ? (rawQuantity ?? 0) : rawQuantity,
       message: data.message || 'Lookup completed',
       source: `PEEK_${data.registrar || 'REGISTRAR'}`.toUpperCase(),
+      ...(errorCode ? { errorCode } : {}),
     };
   }
 
@@ -291,6 +297,7 @@ export class PeekService {
               sharesAllotted: 0,
               message: 'No allotment record found for this PAN on KFintech.',
               source: 'KFINTECH_NATIVE',
+              errorCode: 'NO_RECORD_FOUND',
             };
           }
         }
@@ -314,6 +321,7 @@ export class PeekService {
           sharesAllotted: 0,
           message: 'No allotment record found for this PAN.',
           source: 'KFINTECH_NATIVE',
+          errorCode: 'NO_RECORD_FOUND',
         };
       }
 
@@ -334,6 +342,7 @@ export class PeekService {
           sharesAllotted: 0,
           message: 'Applied, but no shares were allotted.',
           source: 'KFINTECH_NATIVE',
+          errorCode: 'ZERO_SHARES_ALLOTTED',
         };
       }
     } catch (err: any) {
@@ -419,7 +428,7 @@ export class PeekService {
       const dataset = parsed.NewDataSet;
       if (dataset === '') {
         return { status: AllotmentStatus.NOT_ALLOTTED, sharesAllotted: 0,
-          message: 'No allotment record found for this PAN.', source: 'MUFG_NATIVE' };
+          message: 'No allotment record found for this PAN.', source: 'MUFG_NATIVE', errorCode: 'NO_RECORD_FOUND' };
       }
       const row = Array.isArray(dataset?.Table) ? dataset.Table[0] : dataset?.Table;
       const allotted = this.shareCount(row?.ALLOT);
@@ -437,6 +446,7 @@ export class PeekService {
           sharesAllotted: 0,
           message: 'Applied, but zero shares were allotted.',
           source: 'MUFG_NATIVE',
+          errorCode: 'ZERO_SHARES_ALLOTTED',
         };
       }
     } catch (err: any) {

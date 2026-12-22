@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/models/pan_model.dart';
+import '../../core/services/notification_service.dart';
 import '../../core/utils/formatters.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/ipo_provider.dart';
+import '../../providers/notification_provider.dart';
 import '../../providers/pan_provider.dart';
 import '../../providers/refresh_job_provider.dart';
 
@@ -20,6 +22,7 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
   final _panController = TextEditingController();
   final _labelController = TextEditingController();
   bool _consentChecked = false;
+  bool _osPermissionGranted = false;
   final _formKey = GlobalKey<FormState>();
 
   @override
@@ -27,7 +30,198 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(panProvider.notifier).fetchSavedPans();
+      ref.read(notificationProvider.notifier).fetchPreferences();
+      _refreshOsPermission();
     });
+  }
+
+  Future<void> _refreshOsPermission() async {
+    final granted = await NotificationService.instance.isPermissionGranted();
+    if (!mounted) return;
+    setState(() => _osPermissionGranted = granted);
+  }
+
+  Widget _buildNotificationsCard() {
+    final palette = context.palette;
+    final notifState = ref.watch(notificationProvider);
+    final prefs = notifState.preferences;
+    final isAndroid = NotificationService.instance.isSupported;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.notifications_outlined,
+                  size: 20,
+                  color: palette.primaryFg,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Allotment Notifications',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => context.push('/notifications'),
+                  child: const Text('Inbox'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Checks KFintech and MUFG Intime starting at 5:00 PM IST on allotment day for applied IPOs.',
+              style: TextStyle(
+                fontSize: 12,
+                color: palette.textSecondary,
+                height: 1.35,
+              ),
+            ),
+            if (isAndroid && !_osPermissionGranted) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: palette.infoLight.withValues(
+                    alpha: context.isDarkMode ? 0.5 : 0.55,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: palette.accent.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.notifications_off_outlined,
+                      size: 18,
+                      color: palette.accent,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Allow Android notifications to get allotment alerts.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        await NotificationService.instance
+                            .requestPermissionAndSync();
+                        await _refreshOsPermission();
+                        if (mounted) {
+                          ref
+                              .read(notificationProvider.notifier)
+                              .fetchPreferences();
+                        }
+                      },
+                      child: const Text('Allow'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Push Notifications',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                prefs.pushConfigured
+                    ? 'Android alerts using holder labels only'
+                    : 'Firebase Admin key not configured on server yet',
+                style: TextStyle(fontSize: 12, color: palette.textSecondary),
+              ),
+              value: prefs.pushNotificationsEnabled,
+              onChanged: notifState.isSavingPreferences
+                  ? null
+                  : (value) async {
+                      await ref
+                          .read(notificationProvider.notifier)
+                          .updatePreferences(pushNotificationsEnabled: value);
+                      if (value && isAndroid) {
+                        await NotificationService.instance
+                            .requestPermissionAndSync();
+                        await _refreshOsPermission();
+                      }
+                    },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Email Alerts (Optional)',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                prefs.emailConfigured
+                    ? 'Also email allotment updates to your account'
+                    : 'SMTP is not configured on server yet',
+                style: TextStyle(fontSize: 12, color: palette.textSecondary),
+              ),
+              value: prefs.emailNotificationsEnabled,
+              onChanged: notifState.isSavingPreferences
+                  ? null
+                  : (value) {
+                      ref
+                          .read(notificationProvider.notifier)
+                          .updatePreferences(emailNotificationsEnabled: value);
+                    },
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: notifState.isSendingTest
+                    ? null
+                    : () async {
+                        final res = await ref
+                            .read(notificationProvider.notifier)
+                            .sendTestNotification();
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(res.message),
+                            backgroundColor: res.success
+                                ? AppColors.success
+                                : AppColors.error,
+                          ),
+                        );
+                      },
+                icon: notifState.isSendingTest
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.send_outlined, size: 17),
+                label: Text(
+                  notifState.isSendingTest
+                      ? 'Sending...'
+                      : 'Send Test Notification',
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -404,7 +598,6 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                 selected: selectedPanId == null,
                 onTap: () {
                   ref.read(ipoListProvider.notifier).setPanFilter(null);
-                  ref.read(panProvider.notifier).selectPanFilter(null);
                 },
               ),
               ...panState.pans.map((pan) {
@@ -419,7 +612,6 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                   onTap: () {
                     final nextId = selected ? null : pan.id;
                     ref.read(ipoListProvider.notifier).setPanFilter(nextId);
-                    ref.read(panProvider.notifier).selectPanFilter(nextId);
                   },
                 );
               }),
@@ -803,6 +995,10 @@ class _PanSettingsScreenState extends ConsumerState<PanSettingsScreen> {
                   ),
                 ),
               ),
+              const SizedBox(height: 18),
+
+              // Notifications Settings Card
+              _buildNotificationsCard(),
               const SizedBox(height: 18),
 
               // Account & Session Card

@@ -8,14 +8,12 @@ import '../core/models/pan_model.dart';
 class PanState {
   final bool isLoading;
   final List<SavedPanModel> pans;
-  final String? selectedPanId; // null means All PANs
   final String? errorMessage;
   final bool isDuplicatePan;
 
   PanState({
     required this.isLoading,
     this.pans = const [],
-    this.selectedPanId,
     this.errorMessage,
     this.isDuplicatePan = false,
   });
@@ -23,30 +21,17 @@ class PanState {
   bool get hasPan => pans.isNotEmpty;
   int get panCount => pans.length;
 
-  SavedPanModel? get selectedPan {
-    if (selectedPanId == null) return null;
-    for (final p in pans) {
-      if (p.id == selectedPanId) return p;
-    }
-    return null;
-  }
-
   factory PanState.initial() => PanState(isLoading: false, pans: const []);
 
   PanState copyWith({
     bool? isLoading,
     List<SavedPanModel>? pans,
-    String? selectedPanId,
-    bool clearSelectedPanId = false,
     String? errorMessage,
     bool? isDuplicatePan,
   }) {
     return PanState(
       isLoading: isLoading ?? this.isLoading,
       pans: pans ?? this.pans,
-      selectedPanId: clearSelectedPanId
-          ? null
-          : selectedPanId ?? this.selectedPanId,
       errorMessage: errorMessage,
       isDuplicatePan: isDuplicatePan ?? this.isDuplicatePan,
     );
@@ -86,13 +71,9 @@ class PanNotifier extends Notifier<PanState> {
         pans = const [];
       }
 
-      final stillExists = state.selectedPanId != null &&
-          pans.any((p) => p.id == state.selectedPanId);
-
       state = state.copyWith(
         isLoading: false,
         pans: pans,
-        clearSelectedPanId: !stillExists,
         isDuplicatePan: false,
       );
     } catch (e) {
@@ -204,7 +185,6 @@ class PanNotifier extends Notifier<PanState> {
       state = state.copyWith(
         isLoading: false,
         pans: remaining,
-        clearSelectedPanId: state.selectedPanId == panId,
       );
       return true;
     } catch (e) {
@@ -215,12 +195,6 @@ class PanNotifier extends Notifier<PanState> {
       );
       return false;
     }
-  }
-
-  void selectPanFilter(String? panId) {
-    state = panId == null
-        ? state.copyWith(clearSelectedPanId: true, errorMessage: state.errorMessage)
-        : state.copyWith(selectedPanId: panId, errorMessage: state.errorMessage);
   }
 }
 

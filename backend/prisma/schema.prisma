@@ -33,20 +33,44 @@ enum JobStatus {
   FAILED
 }
 
+enum DevicePlatform {
+  ANDROID
+  IOS
+  WEB
+}
+
+enum NotificationType {
+  ALLOTMENT_ALLOTTED
+  ALLOTMENT_NOT_ALLOTTED
+  ALLOTMENT_MIXED
+  TEST
+}
+
+enum NotificationDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
 model User {
-  id           String        @id @default(uuid())
-  email        String        @unique
-  passwordHash String
-  fullName     String?
-  passwordHint String?
-  role         Role          @default(USER)
-  tokenVersion Int           @default(0)
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  id                        String   @id @default(uuid())
+  email                     String   @unique
+  passwordHash              String
+  fullName                  String?
+  passwordHint              String?
+  role                      Role     @default(USER)
+  tokenVersion              Int      @default(0)
+  pushNotificationsEnabled  Boolean  @default(true)
+  emailNotificationsEnabled Boolean  @default(false)
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
 
   savedPans         SavedPan[]
   refreshJobs       RefreshJob[]
   passwordResetOtps PasswordResetOtp[]
+  deviceTokens      DeviceToken[]
+  notifications     Notification[]
 
   @@map("users")
 }
@@ -117,6 +141,7 @@ model IPO {
 
   checks                 AllotmentCheck[]
   history                AllotmentHistory[]
+  notifications          Notification[]
 
   @@index([registrar])
   @@index([isActive])
@@ -137,19 +162,26 @@ model AllotmentCheck {
   hasApplied         Boolean          @default(false)
   
   // Latest lookup attempt diagnostics
-  latestAttemptStatus AllotmentStatus @default(PENDING)
-  source             String           // e.g. "PEEK_KFINTECH", "PEEK_MUFG", "MANUAL"
-  checkedAt          DateTime         @default(now())
-  errorCode          String?
-  diagnosticMessage  String?
+  latestAttemptStatus    AllotmentStatus @default(PENDING)
+  source                 String           // e.g. "PEEK_KFINTECH", "PEEK_MUFG", "MANUAL"
+  checkedAt              DateTime         @default(now())
+  errorCode              String?
+  diagnosticMessage      String?
 
-  createdAt          DateTime         @default(now())
-  updatedAt          DateTime         @updatedAt
+  // Background allotment notification watcher tracking
+  lastAutoCheckedAt      DateTime?
+  consecutiveNotAllotted Int              @default(0)
+  notifiedOutcome        String?          // "ALLOTTED" | "NOT_ALLOTTED"
+  notifiedAt             DateTime?
+
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
 
   @@unique([savedPanId, ipoId])
   @@index([savedPanId])
   @@index([ipoId])
   @@index([status])
+  @@index([hasApplied, status])
   @@map("allotment_checks")
 }
 
@@ -202,4 +234,41 @@ model GmpSyncState {
   updatedAt     DateTime  @updatedAt
 
   @@map("gmp_sync_state")
+}
+
+model DeviceToken {
+  id          String         @id @default(uuid())
+  userId      String
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token       String         @unique
+  platform    DevicePlatform @default(ANDROID)
+  deviceLabel String?
+  isActive    Boolean        @default(true)
+  lastSeenAt  DateTime       @default(now())
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([userId, isActive])
+  @@map("device_tokens")
+}
+
+model Notification {
+  id          String                     @id @default(uuid())
+  userId      String
+  user        User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ipoId       String?
+  ipo         IPO?                       @relation(fields: [ipoId], references: [id], onDelete: Cascade)
+  dedupeKey   String                     @unique
+  type        NotificationType
+  title       String
+  body        String
+  data        Json?
+  readAt      DateTime?
+  pushStatus  NotificationDeliveryStatus @default(PENDING)
+  emailStatus NotificationDeliveryStatus @default(PENDING)
+  createdAt   DateTime                   @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+  @@map("notifications")
 }

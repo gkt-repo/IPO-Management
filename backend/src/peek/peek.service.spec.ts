@@ -202,4 +202,70 @@ describe('registrar response validation', () => {
     expect(result.status).toBe(AllotmentStatus.LOOKUP_FAILED);
     expect(result.errorCode).toBe('MISSING_CLIENT_ID');
   });
+
+  it('distinguishes NO_RECORD_FOUND from ZERO_SHARES_ALLOTTED for PEEK and native adapters', async () => {
+    const svc = new PeekService();
+
+    // PEEK not_applied -> NO_RECORD_FOUND
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({ status: 'not_applied', shares_allotted: null, registrar: 'kfintech', message: 'none' }),
+    })) as any;
+    expect(await svc.checkAllotment('ABCDE1234F', 'Test IPO', 'KFINTECH', '123')).toMatchObject({
+      status: AllotmentStatus.NOT_ALLOTTED,
+      sharesAllotted: 0,
+      errorCode: 'NO_RECORD_FOUND',
+    });
+
+    // PEEK not_allotted with 0 shares -> ZERO_SHARES_ALLOTTED
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({ status: 'not_allotted', shares_allotted: 0, registrar: 'mufg_intime', message: 'zero' }),
+    })) as any;
+    expect(await svc.checkAllotment('ABCDE1234F', 'Test IPO', 'MUFG_INTIME', '123')).toMatchObject({
+      status: AllotmentStatus.NOT_ALLOTTED,
+      sharesAllotted: 0,
+      errorCode: 'ZERO_SHARES_ALLOTTED',
+    });
+
+    // KFintech native empty data -> NO_RECORD_FOUND
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({ data: [] }),
+    })) as any;
+    expect(await svc.checkKFintechDirect('ABCDE1234F', '123')).toMatchObject({
+      status: AllotmentStatus.NOT_ALLOTTED,
+      errorCode: 'NO_RECORD_FOUND',
+    });
+
+    // KFintech native 0 shares -> ZERO_SHARES_ALLOTTED
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({ data: [{ All_Shares: '0' }] }),
+    })) as any;
+    expect(await svc.checkKFintechDirect('ABCDE1234F', '123')).toMatchObject({
+      status: AllotmentStatus.NOT_ALLOTTED,
+      errorCode: 'ZERO_SHARES_ALLOTTED',
+    });
+
+    // MUFG native empty dataset -> NO_RECORD_FOUND
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({ d: '<NewDataSet />' }),
+    })) as any;
+    expect(await svc.checkMufgDirect('ABCDE1234F', '123')).toMatchObject({
+      status: AllotmentStatus.NOT_ALLOTTED,
+      errorCode: 'NO_RECORD_FOUND',
+    });
+
+    // MUFG native 0 shares -> ZERO_SHARES_ALLOTTED
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({ d: '<NewDataSet><Table><ALLOT>0</ALLOT></Table></NewDataSet>' }),
+    })) as any;
+    expect(await svc.checkMufgDirect('ABCDE1234F', '123')).toMatchObject({
+      status: AllotmentStatus.NOT_ALLOTTED,
+      errorCode: 'ZERO_SHARES_ALLOTTED',
+    });
+  });
 });

@@ -8,6 +8,7 @@ import { AuthModule } from './auth/auth.module';
 import { PanModule } from './pan/pan.module';
 import { PeekModule } from './peek/peek.module';
 import { IpoModule } from './ipo/ipo.module';
+import { NotificationsModule } from './notifications/notifications.module';
 
 @Module({
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
@@ -24,6 +25,7 @@ import { IpoModule } from './ipo/ipo.module';
     AuthModule,
     PanModule,
     PeekModule,
+    NotificationsModule,
     IpoModule,
   ],
 })

@@ -6,9 +6,11 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/models/ipo_model.dart';
+import '../../core/services/notification_service.dart';
 import '../../core/utils/formatters.dart';
 import '../../providers/account_session_provider.dart';
 import '../../providers/ipo_provider.dart';
+import '../../providers/notification_provider.dart';
 import '../../providers/pan_provider.dart';
 import '../../providers/refresh_job_provider.dart';
 import '../../widgets/dashboard_skeleton.dart';
@@ -65,6 +67,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     if (state == AppLifecycleState.resumed) {
       setState(() {});
       ref.read(ipoListProvider.notifier).fetchIposAndSummary(silent: true);
+      ref.read(notificationProvider.notifier).fetchUnreadCount();
       ref.read(refreshJobProvider.notifier).triggerAppOpenRefresh();
     }
   }
@@ -98,7 +101,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
       if (!mounted) return;
       ref.read(panProvider.notifier).fetchSavedPans();
       ref.read(ipoListProvider.notifier).fetchIposAndSummary();
+      ref.read(notificationProvider.notifier).fetchUnreadCount();
       ref.read(refreshJobProvider.notifier).triggerAppOpenRefresh();
+      unawaited(NotificationService.instance.syncTokenWithBackend());
     });
   }
 
@@ -301,12 +306,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     required IpoListState ipoState,
     required PanState panState,
     required bool isMultiPanAllMode,
+    required DateTime now,
   }) {
-    final pageIpos = ipoState.filteredIposForTab(tab);
+    final pageIpos = ipoState.filteredIposForTab(tab, now: now);
     final isAppliedTab = tab == DashboardTab.applied;
     final unscheduled = isAppliedTab
         ? const <IpoItemModel>[]
-        : ipoState.unscheduledIpos;
+        : ipoState.unscheduledIposAt(now);
+    final boardLabel = switch (ipoState.selectedIssueType) {
+      'SME' => 'SME ',
+      'MAINBOARD' => 'mainboard ',
+      _ => '',
+    };
 
     return Builder(
       builder: (innerContext) {
@@ -358,7 +369,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                             ),
                             const SizedBox(height: 14),
                             Text(
-                              'No ${tab.label.toLowerCase()} ${ipoState.selectedIssueType == 'SME' ? 'SME' : 'mainboard'} IPOs',
+                              'No ${tab.label.toLowerCase()} ${boardLabel}IPOs',
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontWeight: FontWeight.w700,
@@ -419,6 +430,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                       ipo: ipo,
                       isMultiPanAllMode: isMultiPanAllMode,
                       totalPanCount: panState.pans.length,
+                      showBoardBadge: ipoState.selectedIssueType == 'ALL',
                       onTap: () => context.push('/ipo/${ipo.id}'),
                       onApplyTap: () => _handleApplyTap(
                         ipo,
@@ -525,7 +537,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     );
   }
 
-  Widget _buildBottomTabBar(BuildContext context, IpoListState ipoState) {
+  Widget _buildBottomTabBar(
+    BuildContext context,
+    IpoListState ipoState, {
+    required DateTime now,
+  }) {
     final palette = context.palette;
     final activeTab = ipoState.selectedTab;
     return Container(
@@ -590,7 +606,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
-                            '${tab.label} (${ipoState.tabCount(tab)})',
+                            '${tab.label} (${ipoState.tabCount(tab, now: now)})',
                             textAlign: TextAlign.center,
                             maxLines: 1,
                             style: TextStyle(
@@ -639,16 +655,28 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     }
 
     if (ipoState.selectedPanId != null) {
+      final wasApplied = viewIpo.hasApplied;
       ref
           .read(ipoListProvider.notifier)
-          .toggleApplied(viewIpo.id, panId: ipoState.selectedPanId);
+          .toggleApplied(viewIpo.id, panId: ipoState.selectedPanId)
+          .then((ok) {
+            if (ok && !wasApplied) {
+              unawaited(NotificationService.instance.requestPermissionAndSync());
+            }
+          });
       return;
     }
 
     if (panState.pans.length == 1) {
+      final wasApplied = viewIpo.hasApplied;
       ref
           .read(ipoListProvider.notifier)
-          .toggleApplied(viewIpo.id, panId: panState.pans.first.id);
+          .toggleApplied(viewIpo.id, panId: panState.pans.first.id)
+          .then((ok) {
+            if (ok && !wasApplied) {
+              unawaited(NotificationService.instance.requestPermissionAndSync());
+            }
+          });
       return;
     }
 
@@ -660,11 +688,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
       context: context,
       rawIpo: rawIpo,
       pans: panState.pans,
-      onSave: (selectedIds) =>
-          ref.read(ipoListProvider.notifier).setAppliedPans(
-                rawIpo.id,
-                selectedIds,
-              ),
+      onSave: (selectedIds) async {
+        final ok = await ref.read(ipoListProvider.notifier).setAppliedPans(
+              rawIpo.id,
+              selectedIds,
+            );
+        if (ok && selectedIds.isNotEmpty) {
+          unawaited(NotificationService.instance.requestPermissionAndSync());
+        }
+        return ok;
+      },
       onSaveError: () {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -687,6 +720,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
         if (!mounted) return;
         ref.read(panProvider.notifier).fetchSavedPans();
         ref.read(ipoListProvider.notifier).fetchIposAndSummary();
+        ref.read(notificationProvider.notifier).fetchUnreadCount();
         ref.read(refreshJobProvider.notifier).triggerAppOpenRefresh();
       });
     });
@@ -730,7 +764,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     final panState = ref.watch(panProvider);
 
     final summary = ipoState.summary;
-    final filteredList = ipoState.filteredIpos;
+    final now = DateTime.now();
+    final filteredList = ipoState.showAppliedOnly
+        ? ipoState.filteredIposForApplied()
+        : ipoState.filteredIposAt(now);
+    final filteredCheckCount = ipoState.statusCheckCount(
+      ipoState.selectedStatusFilter,
+      filteredList,
+    );
+    final showingLabel = filteredCheckCount != filteredList.length
+        ? 'Showing: ${ipoState.selectedStatusFilter.replaceAll('_', ' ')} (${filteredList.length} IPO${filteredList.length == 1 ? '' : 's'} • $filteredCheckCount PAN${filteredCheckCount == 1 ? '' : 's'})'
+        : 'Showing: ${ipoState.selectedStatusFilter.replaceAll('_', ' ')} (${filteredList.length})';
     _scheduleStatusUpdate(ipoState.ipos);
 
     final effectiveAllottedCount =
@@ -762,8 +806,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
           ref.read(ipoListProvider.notifier).setStatusFilter('ALL');
           return;
         }
+        if (ref.read(ipoListProvider).selectedPanId != null) {
+          ref.read(ipoListProvider.notifier).setPanFilter(null);
+          return;
+        }
         if (ref.read(ipoListProvider).selectedIssueType != 'MAINBOARD') {
           ref.read(ipoListProvider.notifier).setIssueTypeFilter('MAINBOARD');
+          return;
+        }
+        if (ref.read(ipoListProvider).selectedTab != DashboardTab.open) {
+          ref
+              .read(ipoListProvider.notifier)
+              .setDashboardTab(DashboardTab.open);
           return;
         }
         SystemNavigator.pop();
@@ -808,6 +862,54 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
           ),
           actions: [
             IconButton(
+              tooltip: 'Notifications',
+              onPressed: () async {
+                await context.push('/notifications');
+                if (mounted) {
+                  ref.read(notificationProvider.notifier).fetchUnreadCount();
+                }
+              },
+              icon: Consumer(
+                builder: (context, ref, _) {
+                  final unread = ref.watch(notificationProvider).unreadCount;
+                  return Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      const Icon(Icons.notifications_outlined, size: 23),
+                      if (unread > 0)
+                        Positioned(
+                          right: -5,
+                          top: -5,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4.5,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.error,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: AppColors.topBar,
+                                width: 1.5,
+                              ),
+                            ),
+                            child: Text(
+                              unread > 99 ? '99+' : '$unread',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                                fontFeatures: tabularFigures,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            IconButton(
               tooltip: 'PANs & Account Settings',
               onPressed: () => context.push('/pan-settings'),
               icon: Stack(
@@ -848,7 +950,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
             const SizedBox(width: 4),
           ],
         ),
-        bottomNavigationBar: _buildBottomTabBar(context, ipoState),
+        bottomNavigationBar: _buildBottomTabBar(context, ipoState, now: now),
         floatingActionButton: Padding(
           padding: const EdgeInsets.only(bottom: 14, right: 2),
           child: FloatingActionButton.small(
@@ -1203,7 +1305,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                                 const SizedBox(width: 7),
                                 Expanded(
                                   child: Text(
-                                    'Showing: ${ipoState.selectedStatusFilter.replaceAll('_', ' ')} (${filteredList.length})',
+                                    showingLabel,
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w600,
@@ -1280,9 +1382,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                                             ref
                                                 .read(ipoListProvider.notifier)
                                                 .setPanFilter(null);
-                                            ref
-                                                .read(panProvider.notifier)
-                                                .selectPanFilter(null);
                                           },
                                           child: Padding(
                                             padding: const EdgeInsets.symmetric(
@@ -1354,6 +1453,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                                     color: palette.textPrimary,
                                   ),
                                   items: const [
+                                    DropdownMenuItem(
+                                      value: 'ALL',
+                                      child: Text('All'),
+                                    ),
                                     DropdownMenuItem(
                                       value: 'MAINBOARD',
                                       child: Text('Mainboard'),
@@ -1448,6 +1551,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                 ipoState: ipoState,
                 panState: panState,
                 isMultiPanAllMode: isMultiPanAllMode,
+                now: now,
               ),
             ),
           ),

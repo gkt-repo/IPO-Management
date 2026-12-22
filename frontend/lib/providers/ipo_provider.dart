@@ -23,7 +23,8 @@ class IpoListState {
   final List<IpoItemModel> ipos;
   final DashboardSummaryModel? summary;
   final String? errorMessage;
-  final String selectedIssueType; // 'MAINBOARD' or 'SME'
+  final String selectedIssueType; // 'ALL', 'MAINBOARD', or 'SME'
+  final String? previousIssueTypeBeforeStatusFilter;
   final String
   selectedStatusFilter; // 'ALL', 'ALLOTTED', 'NOT_ALLOTTED', 'PENDING'
   final String searchQuery;
@@ -37,6 +38,7 @@ class IpoListState {
     this.summary,
     this.errorMessage,
     this.selectedIssueType = 'MAINBOARD',
+    this.previousIssueTypeBeforeStatusFilter,
     this.selectedStatusFilter = 'ALL',
     this.searchQuery = '',
     this.selectedLifecycle = IpoLifecycle.open,
@@ -60,14 +62,24 @@ class IpoListState {
   List<IpoItemModel> get filteredIpos =>
       showAppliedOnly ? filteredIposForApplied() : filteredIposAt(DateTime.now());
 
-  List<IpoItemModel> filteredIposFor(IpoLifecycle lifecycle) =>
-      filteredIposAt(DateTime.now(), lifecycle: lifecycle);
+  bool _matchesIssueType(IpoItemModel ipo) =>
+      selectedIssueType == 'ALL' || ipo.issueType == selectedIssueType;
+
+  bool _matchesSearchQuery(IpoItemModel ipo) {
+    final q = searchQuery.trim().toLowerCase();
+    return q.isEmpty ||
+        ipo.name.toLowerCase().contains(q) ||
+        ipo.registrar.toLowerCase().contains(q);
+  }
+
+  List<IpoItemModel> filteredIposFor(IpoLifecycle lifecycle, {DateTime? now}) =>
+      filteredIposAt(now ?? DateTime.now(), lifecycle: lifecycle);
 
   List<IpoItemModel> filteredIposForApplied() {
     final result = ipos
         .map(project)
         .where((ipo) {
-          if (ipo.issueType != selectedIssueType) return false;
+          if (!_matchesIssueType(ipo)) return false;
           if (!ipo.hasApplied) return false;
           return _matchesSearchAndStatus(ipo);
         })
@@ -83,21 +95,24 @@ class IpoListState {
     return result;
   }
 
-  List<IpoItemModel> filteredIposForTab(DashboardTab tab) =>
+  List<IpoItemModel> filteredIposForTab(DashboardTab tab, {DateTime? now}) =>
       tab == DashboardTab.applied
           ? filteredIposForApplied()
-          : filteredIposFor(switch (tab) {
-              DashboardTab.closed => IpoLifecycle.closed,
-              DashboardTab.upcoming => IpoLifecycle.upcoming,
-              _ => IpoLifecycle.open,
-            });
+          : filteredIposFor(
+              switch (tab) {
+                DashboardTab.closed => IpoLifecycle.closed,
+                DashboardTab.upcoming => IpoLifecycle.upcoming,
+                _ => IpoLifecycle.open,
+              },
+              now: now,
+            );
 
   List<IpoItemModel> filteredIposAt(DateTime now, {IpoLifecycle? lifecycle}) {
     final activeLifecycle = lifecycle ?? selectedLifecycle;
     final result = ipos
         .map(project)
         .where((ipo) {
-          if (ipo.issueType != selectedIssueType) return false;
+          if (!_matchesIssueType(ipo)) return false;
           if (ipo.lifecycleAt(now) != activeLifecycle) return false;
           return _matchesSearchAndStatus(ipo);
         })
@@ -142,7 +157,7 @@ class IpoListState {
               c.hasApplied && c.status == AllotmentStatusEnum.notAllotted,
         );
       }
-      return ipo.status == AllotmentStatusEnum.notAllotted;
+      return ipo.hasApplied && ipo.status == AllotmentStatusEnum.notAllotted;
     }
     return ipo.status == targetStatus;
   }
@@ -151,66 +166,97 @@ class IpoListState {
     if (!_matchesStatusFilter(ipo, selectedStatusFilter)) {
       return false;
     }
-    final q = searchQuery.trim().toLowerCase();
-    return q.isEmpty ||
-        ipo.name.toLowerCase().contains(q) ||
-        ipo.registrar.toLowerCase().contains(q);
+    return _matchesSearchQuery(ipo);
   }
 
-  bool hasMatchesFor(IpoLifecycle lifecycle, String statusFilter) {
-    final now = DateTime.now();
-    return ipos.map(project).any(
+  /// Counts matching per-PAN checks across [matchingIpos] so the filter bar
+  /// stays aligned with summary card counts in multi-PAN All PANs mode.
+  int statusCheckCount(String statusFilter, List<IpoItemModel> matchingIpos) {
+    if (statusFilter == 'ALL') return matchingIpos.length;
+    final targetStatus = parseAllotmentStatus(statusFilter);
+    int total = 0;
+    for (final ipo in matchingIpos) {
+      if (selectedPanId == null && ipo.panChecks.isNotEmpty) {
+        total += switch (targetStatus) {
+          AllotmentStatusEnum.pending =>
+            ipo.panChecks
+                .where((c) => c.hasApplied && _isPendingStatus(c.status))
+                .length,
+          AllotmentStatusEnum.notAllotted =>
+            ipo.panChecks
+                .where(
+                  (c) =>
+                      c.hasApplied &&
+                      c.status == AllotmentStatusEnum.notAllotted,
+                )
+                .length,
+          AllotmentStatusEnum.allotted =>
+            ipo.panChecks
+                .where((c) => c.status == AllotmentStatusEnum.allotted)
+                .length,
+          _ => 1,
+        };
+      } else {
+        total += 1;
+      }
+    }
+    return total;
+  }
+
+  int lifecycleCount(IpoLifecycle lifecycle, {DateTime? now}) {
+    final current = now ?? DateTime.now();
+    return ipos
+        .map(project)
+        .where(
           (ipo) =>
-              ipo.issueType == selectedIssueType &&
-              ipo.lifecycleAt(now) == lifecycle &&
-              _matchesStatusFilter(ipo, statusFilter),
-        );
+              _matchesIssueType(ipo) &&
+              ipo.lifecycleAt(current) == lifecycle &&
+              _matchesSearchAndStatus(ipo),
+        )
+        .length;
   }
-
-  int lifecycleCount(IpoLifecycle lifecycle) => ipos
-      .map(project)
-      .where(
-        (ipo) =>
-            ipo.issueType == selectedIssueType &&
-            ipo.lifecycle == lifecycle &&
-            _matchesSearchAndStatus(ipo),
-      )
-      .length;
 
   int get appliedCount => ipos
       .map(project)
       .where(
         (ipo) =>
-            ipo.issueType == selectedIssueType &&
+            _matchesIssueType(ipo) &&
             ipo.hasApplied &&
             _matchesSearchAndStatus(ipo),
       )
       .length;
 
-  int tabCount(DashboardTab tab) => switch (tab) {
-    DashboardTab.open => lifecycleCount(IpoLifecycle.open),
-    DashboardTab.closed => lifecycleCount(IpoLifecycle.closed),
-    DashboardTab.upcoming => lifecycleCount(IpoLifecycle.upcoming),
+  int tabCount(DashboardTab tab, {DateTime? now}) => switch (tab) {
+    DashboardTab.open => lifecycleCount(IpoLifecycle.open, now: now),
+    DashboardTab.closed => lifecycleCount(IpoLifecycle.closed, now: now),
+    DashboardTab.upcoming => lifecycleCount(IpoLifecycle.upcoming, now: now),
     DashboardTab.applied => appliedCount,
   };
 
-  List<IpoItemModel> get unscheduledIpos =>
+  List<IpoItemModel> unscheduledIposAt(DateTime now) =>
       ipos
           .map(project)
           .where(
             (ipo) =>
-                ipo.issueType == selectedIssueType &&
-                ipo.lifecycle == IpoLifecycle.unknown &&
+                _matchesIssueType(ipo) &&
+                ipo.lifecycleAt(now) == IpoLifecycle.unknown &&
                 _matchesSearchAndStatus(ipo),
           )
           .toList()
         ..sort((a, b) => a.name.compareTo(b.name));
 
-  /// List of all allotted IPOs regardless of current filter, latest first
+  List<IpoItemModel> get unscheduledIpos => unscheduledIposAt(DateTime.now());
+
+  /// List of allotted IPOs matching the active board, PAN, and search filters, latest first
   List<IpoItemModel> get allottedIpos {
     final list = ipos
         .map(project)
-        .where((ipo) => ipo.status == AllotmentStatusEnum.allotted)
+        .where(
+          (ipo) =>
+              _matchesIssueType(ipo) &&
+              _matchesSearchQuery(ipo) &&
+              ipo.status == AllotmentStatusEnum.allotted,
+        )
         .toList();
     list.sort((a, b) {
       final dateA =
@@ -331,6 +377,8 @@ class IpoListState {
     DashboardSummaryModel? summary,
     String? errorMessage,
     String? selectedIssueType,
+    String? previousIssueTypeBeforeStatusFilter,
+    bool clearPreviousIssueType = false,
     String? selectedStatusFilter,
     String? searchQuery,
     IpoLifecycle? selectedLifecycle,
@@ -344,6 +392,10 @@ class IpoListState {
       summary: summary ?? this.summary,
       errorMessage: errorMessage,
       selectedIssueType: selectedIssueType ?? this.selectedIssueType,
+      previousIssueTypeBeforeStatusFilter: clearPreviousIssueType
+          ? null
+          : previousIssueTypeBeforeStatusFilter ??
+                this.previousIssueTypeBeforeStatusFilter,
       selectedStatusFilter: selectedStatusFilter ?? this.selectedStatusFilter,
       searchQuery: searchQuery ?? this.searchQuery,
       selectedLifecycle: selectedLifecycle ?? this.selectedLifecycle,
@@ -622,23 +674,34 @@ class IpoListNotifier extends Notifier<IpoListState> {
   }
 
   void setIssueTypeFilter(String issueType) {
-    if (issueType != 'MAINBOARD' && issueType != 'SME') return;
-    state = state.copyWith(selectedIssueType: issueType);
+    if (issueType != 'ALL' && issueType != 'MAINBOARD' && issueType != 'SME') {
+      return;
+    }
+    state = state.copyWith(
+      selectedIssueType: issueType,
+      clearPreviousIssueType: true,
+    );
   }
 
   void setLifecycleFilter(IpoLifecycle lifecycle) {
+    final restoredBoard = state.previousIssueTypeBeforeStatusFilter;
     state = state.copyWith(
       selectedLifecycle: lifecycle,
       showAppliedOnly: false,
       selectedStatusFilter: 'ALL',
+      selectedIssueType: restoredBoard ?? state.selectedIssueType,
+      clearPreviousIssueType: true,
     );
   }
 
   void setDashboardTab(DashboardTab tab) {
     if (tab == DashboardTab.applied) {
+      final restoredBoard = state.previousIssueTypeBeforeStatusFilter;
       state = state.copyWith(
         showAppliedOnly: true,
         selectedStatusFilter: 'ALL',
+        selectedIssueType: restoredBoard ?? state.selectedIssueType,
+        clearPreviousIssueType: true,
       );
       return;
     }
@@ -650,23 +713,22 @@ class IpoListNotifier extends Notifier<IpoListState> {
   }
 
   void setStatusFilter(String status) {
-    if (status == 'ALL' || state.showAppliedOnly) {
-      state = state.copyWith(selectedStatusFilter: status);
+    if (status == 'ALL') {
+      final restoredBoard = state.previousIssueTypeBeforeStatusFilter;
+      state = state.copyWith(
+        selectedStatusFilter: status,
+        selectedIssueType: restoredBoard ?? state.selectedIssueType,
+        clearPreviousIssueType: true,
+      );
       return;
-    }
-    IpoLifecycle targetLifecycle;
-    if (state.hasMatchesFor(state.selectedLifecycle, status)) {
-      targetLifecycle = state.selectedLifecycle;
-    } else if (state.hasMatchesFor(IpoLifecycle.closed, status)) {
-      targetLifecycle = IpoLifecycle.closed;
-    } else if (state.hasMatchesFor(IpoLifecycle.open, status)) {
-      targetLifecycle = IpoLifecycle.open;
-    } else {
-      targetLifecycle = IpoLifecycle.closed;
     }
     state = state.copyWith(
       selectedStatusFilter: status,
-      selectedLifecycle: targetLifecycle,
+      showAppliedOnly: true,
+      selectedIssueType: 'ALL',
+      previousIssueTypeBeforeStatusFilter: state.selectedIssueType != 'ALL'
+          ? state.selectedIssueType
+          : state.previousIssueTypeBeforeStatusFilter,
     );
   }
 

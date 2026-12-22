@@ -23,4 +23,13 @@ class ApiConstants {
   static const String ipoList = '/api/ipo';
   static const String dashboard = '/api/ipo/dashboard';
   static const String refresh = '/api/ipo/refresh';
+
+  // Notification endpoints
+  static const String notifications = '/api/notifications';
+  static const String notificationsUnreadCount = '/api/notifications/unread-count';
+  static const String notificationsReadAll = '/api/notifications/read-all';
+  static const String notificationPreferences = '/api/notifications/preferences';
+  static const String notificationDevices = '/api/notifications/devices';
+  static const String notificationDevicesUnregister = '/api/notifications/devices/unregister';
+  static const String notificationTest = '/api/notifications/test';
 }

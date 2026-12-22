@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -5,6 +6,7 @@ import 'account_session_provider.dart';
 import '../core/api/api_client.dart';
 import '../core/constants/api_constants.dart';
 import '../core/models/user_model.dart';
+import '../core/services/notification_service.dart';
 
 class AuthState {
   final bool isLoading;
@@ -68,6 +70,7 @@ class AuthNotifier extends Notifier<AuthState> {
         isAuthenticated: true,
         user: user,
       );
+      unawaited(NotificationService.instance.syncTokenWithBackend());
     } catch (e) {
       if (!_isCurrent(operation)) return;
       await logout();
@@ -93,6 +96,7 @@ class AuthNotifier extends Notifier<AuthState> {
         isAuthenticated: true,
         user: user,
       );
+      unawaited(NotificationService.instance.syncTokenWithBackend());
       return true;
     } on DioException catch (e) {
       if (!_isCurrent(operation)) return false;
@@ -144,6 +148,7 @@ class AuthNotifier extends Notifier<AuthState> {
         isAuthenticated: true,
         user: user,
       );
+      unawaited(NotificationService.instance.syncTokenWithBackend());
       return true;
     } on DioException catch (e) {
       if (!_isCurrent(operation)) return false;
@@ -254,6 +259,7 @@ class AuthNotifier extends Notifier<AuthState> {
   Future<void> logout() async {
     _operation++;
     final userId = ref.read(accountSessionProvider).userId;
+    await NotificationService.instance.unregisterTokenFromBackend();
     ref.read(accountSessionProvider.notifier).changeUser(null);
     state = AuthState(isLoading: false, isAuthenticated: false);
     await _apiClient.clearToken();

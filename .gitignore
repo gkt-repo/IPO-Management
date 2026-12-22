@@ -2,6 +2,8 @@
 .env
 *.key
 *.pem
+*firebase-adminsdk*.json
+*service-account*.json
 
 # Dependencies
 node_modules/

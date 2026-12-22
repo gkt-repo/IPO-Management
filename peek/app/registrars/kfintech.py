@@ -122,7 +122,7 @@ class KFintechAdapter(RegistrarAdapter):
                     payload = exc.response.json()
                     if "record not found" in str(payload).lower():
                         return RegistrarResult(
-                            status=AllotmentStatus.NOT_ALLOTTED,
+                            status=AllotmentStatus.NOT_APPLIED,
                             message="No application was found for this PAN against this IPO.",
                         )
                 except Exception:

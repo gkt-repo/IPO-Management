@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, BadRequestException, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, OnModuleInit, Optional, Inject, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { PeekService } from '../peek/peek.service';
 import { MarketPriceService } from './market-price.service';
@@ -9,6 +9,7 @@ import { GmpService } from './gmp.service';
 import { companyKey, CompanyFinancials, SubscriptionSnapshot } from './catalogue-parser';
 import { lockUser } from '../common/user-lock';
 import { ToggleAppliedDto } from './dto/toggle-applied.dto';
+import { AllotmentWatcherService } from '../notifications/allotment-watcher.service';
 
 type SavedPanSummary = {
   id: string;
@@ -41,6 +42,8 @@ export class IpoService implements OnModuleInit {
     private readonly marketPriceService: MarketPriceService,
     private readonly catalogueService: CatalogueService,
     private readonly gmpService: GmpService,
+    @Optional() @Inject(forwardRef(() => AllotmentWatcherService))
+    private readonly allotmentWatcherService?: AllotmentWatcherService,
   ) {}
 
   async onModuleInit() {
@@ -56,6 +59,7 @@ export class IpoService implements OnModuleInit {
       .then(() => this.syncDynamicCataloguesIfDue(true))
       .then(() => this.marketPriceService.start())
       .then(() => this.gmpService.start())
+      .then(() => this.allotmentWatcherService?.start())
       .catch((err) => this.logger.warn(`Initial catalogue sync: ${err.message}`));
   }
 
@@ -496,13 +500,22 @@ export class IpoService implements OnModuleInit {
     }
 
     if (existingCheck) {
+      const shouldReset =
+        wantApplied && existingCheck.status === AllotmentStatus.NOT_ALLOTTED;
       await tx.allotmentCheck.update({
         where: { savedPanId_ipoId: { savedPanId, ipoId } },
         data: {
           hasApplied: wantApplied,
           status: wantApplied
-            ? (existingCheck.status === AllotmentStatus.NOT_ALLOTTED ? AllotmentStatus.PENDING : existingCheck.status)
+            ? (shouldReset ? AllotmentStatus.PENDING : existingCheck.status)
             : AllotmentStatus.PENDING,
+          ...(shouldReset
+            ? {
+                consecutiveNotAllotted: 0,
+                notifiedOutcome: null,
+                notifiedAt: null,
+              }
+            : {}),
         },
       });
     } else if (wantApplied) {

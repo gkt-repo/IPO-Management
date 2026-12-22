@@ -1,0 +1,98 @@
+{
+  "project_info": {
+    "project_number": "213557985200",
+    "firebase_url": "https://fire-a3ee9-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "fire-a3ee9",
+    "storage_bucket": "fire-a3ee9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:213557985200:android:605797b723615ef4b9e075",
+        "android_client_info": {
+          "package_name": "com.example.geo_location"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "213557985200-svthd5gq2vv993dp7geous497dbb6oe5.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDiuKfJaYN_dyVmEfW8fDA0lAAblCiyfRY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "213557985200-svthd5gq2vv993dp7geous497dbb6oe5.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:213557985200:android:d5360b44ba5f1477b9e075",
+        "android_client_info": {
+          "package_name": "com.ipo.tracker.ipo_tracker"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "213557985200-svthd5gq2vv993dp7geous497dbb6oe5.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDiuKfJaYN_dyVmEfW8fDA0lAAblCiyfRY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "213557985200-svthd5gq2vv993dp7geous497dbb6oe5.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:213557985200:android:308cb6361575df2ab9e075",
+        "android_client_info": {
+          "package_name": "com.weather.info"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "213557985200-svthd5gq2vv993dp7geous497dbb6oe5.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDiuKfJaYN_dyVmEfW8fDA0lAAblCiyfRY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "213557985200-svthd5gq2vv993dp7geous497dbb6oe5.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

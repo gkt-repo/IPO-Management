@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'core/services/notification_service.dart';
 import 'core/theme/app_theme.dart';
+import 'providers/notification_provider.dart';
 import 'router/app_router.dart';
 
 void main() async {
@@ -49,11 +51,34 @@ Future<void> _configureRefreshRate() async {
   }
 }
 
-class IpoTrackerApp extends ConsumerWidget {
+class IpoTrackerApp extends ConsumerStatefulWidget {
   const IpoTrackerApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<IpoTrackerApp> createState() => _IpoTrackerAppState();
+}
+
+class _IpoTrackerAppState extends ConsumerState<IpoTrackerApp> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      NotificationService.instance.initialize(
+        onNavigate: (route) {
+          if (!mounted) return;
+          ref.read(routerProvider).push(route);
+        },
+        onNotificationReceived: () {
+          if (!mounted) return;
+          ref.read(notificationProvider.notifier).fetchUnreadCount();
+        },
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
 
     return MaterialApp.router(

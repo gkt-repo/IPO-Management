@@ -6,6 +6,7 @@ import '../screens/auth/register_screen.dart';
 import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/pan/pan_settings_screen.dart';
 import '../screens/ipo/ipo_detail_screen.dart';
+import '../screens/notifications/notifications_screen.dart';
 import '../screens/webview/in_app_web_view_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -45,6 +46,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/pan-settings',
         builder: (context, state) => const PanSettingsScreen(),
+      ),
+      GoRoute(
+        path: '/notifications',
+        builder: (context, state) => const NotificationsScreen(),
       ),
       GoRoute(
         path: '/ipo/:id',

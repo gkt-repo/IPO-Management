@@ -8,6 +8,7 @@ class IpoCard extends StatelessWidget {
   final IpoItemModel ipo;
   final bool isMultiPanAllMode;
   final int totalPanCount;
+  final bool showBoardBadge;
   final VoidCallback onTap;
   final VoidCallback onApplyTap;
   final VoidCallback? onOpenRegistrar;
@@ -17,6 +18,7 @@ class IpoCard extends StatelessWidget {
     required this.ipo,
     required this.isMultiPanAllMode,
     required this.totalPanCount,
+    this.showBoardBadge = false,
     required this.onTap,
     required this.onApplyTap,
     this.onOpenRegistrar,
@@ -37,7 +39,17 @@ class IpoCard extends StatelessWidget {
             ? ipo.lotSize! * ipo.effectiveIssuePrice!
             : null;
     final hasIssueMetrics =
-        ipo.priceBand != null || ipo.lotSize != null || minInvestment != null;
+        ipo.issueSize != null ||
+        ipo.priceBand != null ||
+        ipo.lotSize != null ||
+        minInvestment != null;
+    final minLotValue = minInvestment != null && ipo.lotSize != null
+        ? '${formatInr(minInvestment)} (${ipo.lotSize})'
+        : minInvestment != null
+        ? formatInr(minInvestment)
+        : ipo.lotSize != null
+        ? '${ipo.lotSize} sh'
+        : '—';
     final registrarName = formatRegistrar(ipo.registrar);
 
     return Card(
@@ -130,6 +142,7 @@ class IpoCard extends StatelessWidget {
                     runSpacing: 5,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
+                      if (showBoardBadge) BoardBadge(issueType: ipo.issueType),
                       LifecycleBadge(lifecycle: ipo.lifecycle),
                       if (urgencyCue != null)
                         Container(
@@ -180,31 +193,27 @@ class IpoCard extends StatelessWidget {
                       child: Row(
                         children: [
                           Expanded(
-                            flex: 3,
+                            child: _CardMetric(
+                              label: 'Issue Size',
+                              value: ipo.issueSize != null
+                                  ? formatIssueSize(ipo.issueSize!)
+                                  : '—',
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
                             child: _CardMetric(
                               label: 'Price Band',
                               value: ipo.priceBand ?? '—',
+                              alignment: CrossAxisAlignment.center,
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 6),
                           Expanded(
-                            flex: 2,
-                            child: _CardMetric(
-                              label: 'Lot Size',
-                              value: ipo.lotSize != null
-                                  ? '${ipo.lotSize}'
-                                  : '—',
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            flex: 2,
                             child: _CardMetric(
                               label: 'Min / Lot',
-                              value: minInvestment != null
-                                  ? formatInr(minInvestment)
-                                  : '—',
-                              alignEnd: true,
+                              value: minLotValue,
+                              alignment: CrossAxisAlignment.end,
                             ),
                           ),
                         ],
@@ -495,27 +504,32 @@ class IpoCard extends StatelessWidget {
 class _CardMetric extends StatelessWidget {
   final String label;
   final String value;
-  final bool alignEnd;
+  final CrossAxisAlignment alignment;
   final Color? valueColor;
 
   const _CardMetric({
     required this.label,
     required this.value,
-    this.alignEnd = false,
+    this.alignment = CrossAxisAlignment.start,
     this.valueColor,
   });
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final (textAlign, boxAlignment) = switch (alignment) {
+      CrossAxisAlignment.center => (TextAlign.center, Alignment.center),
+      CrossAxisAlignment.end => (TextAlign.end, Alignment.centerRight),
+      _ => (TextAlign.start, Alignment.centerLeft),
+    };
     return Column(
-      crossAxisAlignment:
-          alignEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      crossAxisAlignment: alignment,
       children: [
         Text(
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
+          textAlign: textAlign,
           style: TextStyle(
             fontSize: 10.5,
             fontWeight: FontWeight.w500,
@@ -523,15 +537,19 @@ class _CardMetric extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 2),
-        Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w700,
-            color: valueColor ?? palette.textPrimary,
-            fontFeatures: tabularFigures,
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: boxAlignment,
+          child: Text(
+            value,
+            maxLines: 1,
+            textAlign: textAlign,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: valueColor ?? palette.textPrimary,
+              fontFeatures: tabularFigures,
+            ),
           ),
         ),
       ],

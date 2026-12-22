@@ -6,8 +6,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ipo_tracker/core/api/api_client.dart';
 import 'package:ipo_tracker/core/constants/app_colors.dart';
 import 'package:ipo_tracker/core/theme/app_theme.dart';
+import 'package:ipo_tracker/providers/ipo_provider.dart';
 import 'package:ipo_tracker/providers/refresh_job_provider.dart';
 import 'package:ipo_tracker/screens/ipo/ipo_detail_screen.dart';
+
+class _SelectedPanIpoNotifier extends IpoListNotifier {
+  final String panId;
+  _SelectedPanIpoNotifier(this.panId);
+
+  @override
+  IpoListState build() => IpoListState(
+        isLoading: false,
+        ipos: const [],
+        selectedPanId: panId,
+      );
+}
 
 class _NoopRefresh extends RefreshJobNotifier {
   @override
@@ -497,6 +510,112 @@ void main() {
       await tester.tap(find.text('Profit').first);
       await tester.pumpAndSettle();
       expect(find.text('-₹5.9K'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'scopes status banner, profit, and history to dashboard PAN filter with non-destructive toggle',
+    (tester) async {
+      final now = DateTime.now().toUtc();
+      mockPayload = {
+        ..._baseDetailPayload(
+          applied: true,
+          status: 'ALLOTTED',
+          allottedQuantity: 20,
+          subscriptionCategories: [
+            {'key': 'TOTAL', 'label': 'Total', 'times': 2.0},
+          ],
+          history: [
+            {
+              'id': 'hist-self',
+              'savedPanId': 'pan-1',
+              'panLabel': 'Self',
+              'panMasked': 'ABCDE****F',
+              'status': 'ALLOTTED',
+              'source': 'PEEK',
+              'timestamp': now.toIso8601String(),
+            },
+            {
+              'id': 'hist-mom',
+              'savedPanId': 'pan-2',
+              'panLabel': 'Mom',
+              'panMasked': 'XYZPA****Q',
+              'status': 'NOT_ALLOTTED',
+              'source': 'PEEK',
+              'timestamp': now.toIso8601String(),
+            },
+          ],
+        ),
+        'panChecks': [
+          {
+            'panId': 'pan-1',
+            'label': 'Self',
+            'panMasked': 'ABCDE****F',
+            'hasApplied': true,
+            'status': 'ALLOTTED',
+            'allottedQuantity': 20,
+            'lastCheckedAt': now.toIso8601String(),
+          },
+          {
+            'panId': 'pan-2',
+            'label': 'Mom',
+            'panMasked': 'XYZPA****Q',
+            'hasApplied': true,
+            'status': 'NOT_ALLOTTED',
+            'allottedQuantity': 0,
+            'lastCheckedAt': now.toIso8601String(),
+          },
+        ],
+        'appliedPanCount': 2,
+        'allottedPanCount': 1,
+      };
+
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final container = ProviderContainer(
+        overrides: [
+          refreshJobProvider.overrideWith(_NoopRefresh.new),
+          ipoListProvider.overrideWith(() => _SelectedPanIpoNotifier('pan-2')),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: const IpoDetailScreen(ipoId: 'ipo-1'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Application & Status'));
+      await tester.pumpAndSettle();
+
+      // Scoped to Mom: shows Not Allotted, hides profit card, shows only Mom history.
+      expect(find.text('No Shares Allotted'), findsOneWidget);
+      expect(find.text('Allotment Profit Calculation'), findsNothing);
+      expect(find.text('Not Allotted • Mom (XYZPA****Q)'), findsOneWidget);
+      expect(find.text('Allotted • Self (ABCDE****F)'), findsNothing);
+      expect(find.text('Mom · Show all'), findsOneWidget);
+
+      // Toggling Show all reveals aggregated status, profit card, and both histories
+      // without clearing the Dashboard PAN filter.
+      await tester.tap(find.text('Mom · Show all'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('20 Shares Allotted!'), findsOneWidget);
+      expect(find.text('Allotment Profit Calculation'), findsOneWidget);
+      expect(find.text('Allotted • Self (ABCDE****F)'), findsOneWidget);
+      expect(find.text('Not Allotted • Mom (XYZPA****Q)'), findsOneWidget);
+      expect(find.text('Filter: Mom'), findsOneWidget);
+      expect(container.read(ipoListProvider).selectedPanId, 'pan-2');
       expect(tester.takeException(), isNull);
     },
   );

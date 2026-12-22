@@ -255,10 +255,113 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('Issue Size'), findsOneWidget);
+    expect(find.text('Price Band'), findsOneWidget);
     expect(find.text('Min / Lot'), findsOneWidget);
-    expect(find.text('₹10,000'), findsOneWidget);
+    expect(find.text('₹10,000 (100)'), findsOneWidget);
+    expect(find.text('Lot Size'), findsNothing);
     expect(find.text('Open KFintech'), findsNothing);
     expect(find.text('LISTING P&L'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('IpoCard orders Issue Size left, Price Band center, merged Min / Lot right and handles partial data', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    Future<void> pumpCard(IpoItemModel ipo) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: IpoCard(
+                ipo: ipo,
+                isMultiPanAllMode: false,
+                totalPanCount: 1,
+                onTap: () {},
+                onApplyTap: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    final fullIpo = IpoItemModel(
+      id: 'full-1',
+      name: 'Sample Mainboard IPO Limited',
+      slug: 'sample-mainboard',
+      issueType: 'MAINBOARD',
+      openDate: DateTime.now().subtract(const Duration(days: 1)),
+      closeDate: DateTime.now().add(const Duration(days: 2)),
+      issueSize: 3067200000,
+      priceBand: '₹410 - ₹432',
+      lotSize: 34,
+      registrar: 'KFINTECH',
+      officialVerificationUrl: '',
+      status: AllotmentStatusEnum.notApplied,
+    );
+
+    await pumpCard(fullIpo);
+    expect(find.text('₹306.72 Cr'), findsOneWidget);
+    expect(find.text('₹410 - ₹432'), findsOneWidget);
+    expect(find.text('₹14,688 (34)'), findsOneWidget);
+
+    final issueSizeX = tester.getCenter(find.text('Issue Size')).dx;
+    final priceBandX = tester.getCenter(find.text('Price Band')).dx;
+    final minLotX = tester.getCenter(find.text('Min / Lot')).dx;
+    expect(issueSizeX, lessThan(priceBandX));
+    expect(priceBandX, lessThan(minLotX));
+    expect(tester.takeException(), isNull);
+
+    // Long SME figures do not overflow at 360px.
+    await pumpCard(
+      fullIpo.copyWith(
+        issueSize: 12345600000,
+        priceBand: '₹1,410 - ₹1,432',
+        lotSize: 1000,
+      ),
+    );
+    expect(find.text('₹1,234.56 Cr'), findsOneWidget);
+    expect(find.text('₹1,410 - ₹1,432'), findsOneWidget);
+    expect(find.text('₹14,32,000 (1000)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Lot size only (no price band / issue price).
+    final lotOnlyIpo = IpoItemModel(
+      id: 'lot-only',
+      name: 'Lot Only IPO',
+      slug: 'lot-only',
+      issueType: 'MAINBOARD',
+      lotSize: 34,
+      registrar: 'KFINTECH',
+      officialVerificationUrl: '',
+      status: AllotmentStatusEnum.notApplied,
+    );
+    await pumpCard(lotOnlyIpo);
+    expect(find.text('34 sh'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Issue size only still renders the metrics strip.
+    final sizeOnlyIpo = IpoItemModel(
+      id: 'size-only',
+      name: 'Size Only IPO',
+      slug: 'size-only',
+      issueType: 'MAINBOARD',
+      issueSize: 5000000,
+      registrar: 'KFINTECH',
+      officialVerificationUrl: '',
+      status: AllotmentStatusEnum.notApplied,
+    );
+    await pumpCard(sizeOnlyIpo);
+    expect(find.text('Issue Size'), findsOneWidget);
+    expect(find.text('₹50 L'), findsOneWidget);
+    expect(find.text('—'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
   });
 

@@ -81,7 +81,6 @@ class _MultiPanNotifier extends PanNotifier {
   Future<bool> deletePan(String panId) async {
     state = state.copyWith(
       pans: state.pans.where((p) => p.id != panId).toList(),
-      clearSelectedPanId: state.selectedPanId == panId,
     );
     return true;
   }
@@ -166,6 +165,80 @@ class _MultiPanIpoNotifier extends IpoListNotifier {
   Future<void> fetchIposAndSummary({bool silent = false}) async {}
 }
 
+class _MixedPendingIpoNotifier extends IpoListNotifier {
+  @override
+  IpoListState build() {
+    final now = DateTime.now().toUtc();
+    return IpoListState(
+      isLoading: false,
+      selectedLifecycle: IpoLifecycle.open,
+      ipos: [
+        IpoItemModel(
+          id: 'open-pending',
+          name: 'Open Pending Co',
+          slug: 'open-pending',
+          issueType: 'MAINBOARD',
+          openDate: now.subtract(const Duration(days: 1)),
+          closeDate: now.add(const Duration(days: 2)),
+          registrar: 'KFINTECH',
+          officialVerificationUrl: '',
+          status: AllotmentStatusEnum.pending,
+          hasApplied: true,
+        ),
+        IpoItemModel(
+          id: 'closed-pending',
+          name: 'Closed Pending Co',
+          slug: 'closed-pending',
+          issueType: 'MAINBOARD',
+          openDate: now.subtract(const Duration(days: 6)),
+          closeDate: now.subtract(const Duration(days: 3)),
+          registrar: 'BIGSHARE',
+          officialVerificationUrl: '',
+          status: AllotmentStatusEnum.pending,
+          hasApplied: true,
+        ),
+        IpoItemModel(
+          id: 'closed-sme-pending',
+          name: 'Closed SME Pending Co',
+          slug: 'closed-sme-pending',
+          issueType: 'SME',
+          openDate: now.subtract(const Duration(days: 5)),
+          closeDate: now.subtract(const Duration(days: 2)),
+          registrar: 'KFINTECH',
+          officialVerificationUrl: '',
+          status: AllotmentStatusEnum.pending,
+          hasApplied: true,
+        ),
+        IpoItemModel(
+          id: 'closed-not-allotted',
+          name: 'Closed Not Allotted Co',
+          slug: 'closed-not-allotted',
+          issueType: 'MAINBOARD',
+          openDate: now.subtract(const Duration(days: 8)),
+          closeDate: now.subtract(const Duration(days: 5)),
+          registrar: 'KFINTECH',
+          officialVerificationUrl: '',
+          status: AllotmentStatusEnum.notAllotted,
+          hasApplied: true,
+        ),
+      ],
+      summary: DashboardSummaryModel(
+        hasPan: true,
+        panCount: 1,
+        allottedCount: 0,
+        notAllottedCount: 1,
+        pendingCount: 3,
+        lookupFailedCount: 0,
+        notSupportedCount: 0,
+        totalCount: 4,
+      ),
+    );
+  }
+
+  @override
+  Future<void> fetchIposAndSummary({bool silent = false}) async {}
+}
+
 class _NoopRefresh extends RefreshJobNotifier {
   @override
   Future<void> triggerAppOpenRefresh() async {}
@@ -230,7 +303,7 @@ void main() {
     expect(unappliedView.panChecks, isEmpty);
   });
 
-  test('setStatusFilter picks open lifecycle when only open IPOs match Pending', () {
+  test('setStatusFilter switches to Applied + All boards, restores board on clear, and scopes allottedIpos', () {
     final now = DateTime.now().toUtc();
     final container = ProviderContainer();
     addTearDown(container.dispose);
@@ -238,7 +311,8 @@ void main() {
     final notifier = container.read(ipoListProvider.notifier);
     notifier.state = IpoListState(
       isLoading: false,
-      selectedLifecycle: IpoLifecycle.closed,
+      selectedLifecycle: IpoLifecycle.open,
+      selectedIssueType: 'MAINBOARD',
       ipos: [
         IpoItemModel(
           id: 'open-pending',
@@ -251,14 +325,173 @@ void main() {
           officialVerificationUrl: '',
           status: AllotmentStatusEnum.pending,
           hasApplied: true,
+          panChecks: [
+            PanIpoCheckModel(
+              panId: 'pan-1',
+              label: 'Self',
+              panMasked: 'ABCDE****F',
+              hasApplied: true,
+              status: AllotmentStatusEnum.pending,
+            ),
+            PanIpoCheckModel(
+              panId: 'pan-2',
+              label: 'Mom',
+              panMasked: 'XYZPA****Q',
+              hasApplied: true,
+              status: AllotmentStatusEnum.pending,
+            ),
+          ],
+        ),
+        IpoItemModel(
+          id: 'closed-pending-sme',
+          name: 'Closed SME Applied Co',
+          slug: 'closed-sme-applied',
+          issueType: 'SME',
+          openDate: now.subtract(const Duration(days: 6)),
+          closeDate: now.subtract(const Duration(days: 3)),
+          registrar: 'BIGSHARE',
+          officialVerificationUrl: '',
+          status: AllotmentStatusEnum.pending,
+          hasApplied: true,
+        ),
+        IpoItemModel(
+          id: 'open-unapplied',
+          name: 'Open Unapplied Co',
+          slug: 'open-unapplied',
+          issueType: 'MAINBOARD',
+          openDate: now.subtract(const Duration(days: 1)),
+          closeDate: now.add(const Duration(days: 2)),
+          registrar: 'KFINTECH',
+          officialVerificationUrl: '',
+          status: AllotmentStatusEnum.notApplied,
+          hasApplied: false,
+        ),
+        IpoItemModel(
+          id: 'allotted-mb',
+          name: 'Alpha Allotted MB',
+          slug: 'alpha-allotted-mb',
+          issueType: 'MAINBOARD',
+          registrar: 'KFINTECH',
+          officialVerificationUrl: '',
+          status: AllotmentStatusEnum.allotted,
+          hasApplied: true,
+          allottedQuantity: 10,
+          issuePrice: 100,
+          listingPrice: 120,
+        ),
+        IpoItemModel(
+          id: 'allotted-sme',
+          name: 'Beta Allotted SME',
+          slug: 'beta-allotted-sme',
+          issueType: 'SME',
+          registrar: 'KFINTECH',
+          officialVerificationUrl: '',
+          status: AllotmentStatusEnum.allotted,
+          hasApplied: true,
+          allottedQuantity: 100,
+          issuePrice: 50,
+          listingPrice: 80,
         ),
       ],
     );
 
+    // Before status filter, allottedIpos matches MAINBOARD only.
+    expect(
+      container.read(ipoListProvider).allottedIpos.map((i) => i.id).toList(),
+      ['allotted-mb'],
+    );
+
+    // Tapping PENDING switches to Applied + All boards so both Mainboard & SME show.
     notifier.setStatusFilter('PENDING');
-    final nextState = container.read(ipoListProvider);
-    expect(nextState.selectedLifecycle, IpoLifecycle.open);
-    expect(nextState.filteredIpos.map((i) => i.id).toList(), ['open-pending']);
+    final pendingState = container.read(ipoListProvider);
+    expect(pendingState.showAppliedOnly, isTrue);
+    expect(pendingState.selectedTab, DashboardTab.applied);
+    expect(pendingState.selectedIssueType, 'ALL');
+    expect(
+      pendingState.filteredIpos.map((i) => i.id).toList(),
+      ['open-pending', 'closed-pending-sme'],
+    );
+    expect(
+      pendingState.statusCheckCount('PENDING', pendingState.filteredIpos),
+      3,
+    );
+    expect(
+      pendingState.allottedIpos.map((i) => i.id).toSet(),
+      {'allotted-mb', 'allotted-sme'},
+    );
+
+    // Search scopes allottedIpos too so ProfitSummaryCard stays aligned.
+    notifier.setSearchQuery('Beta');
+    expect(
+      container.read(ipoListProvider).allottedIpos.map((i) => i.id).toList(),
+      ['allotted-sme'],
+    );
+    notifier.setSearchQuery('');
+
+    // Clearing status filter restores the board selected before tapping the card.
+    notifier.setStatusFilter('ALL');
+    expect(container.read(ipoListProvider).selectedIssueType, 'MAINBOARD');
+
+    // Manual board change during a status filter overrides restoration.
+    notifier.setStatusFilter('PENDING');
+    notifier.setIssueTypeFilter('SME');
+    notifier.setStatusFilter('ALL');
+    expect(container.read(ipoListProvider).selectedIssueType, 'SME');
+
+    // Tab switch while auto-switched to ALL also restores the previous board.
+    notifier.setStatusFilter('PENDING');
+    expect(container.read(ipoListProvider).selectedIssueType, 'ALL');
+    notifier.setDashboardTab(DashboardTab.open);
+    expect(container.read(ipoListProvider).selectedIssueType, 'SME');
+    expect(container.read(ipoListProvider).selectedStatusFilter, 'ALL');
+  });
+
+  testWidgets('Tapping Pending card from Open tab switches to Applied + All boards and shows all pending IPOs', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final pans = [
+      SavedPanModel(id: 'pan-1', label: 'Self', panMasked: 'ABCDE****F', consentGiven: true),
+    ];
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          panProvider.overrideWith(() => _MultiPanNotifier(pans)),
+          ipoListProvider.overrideWith(_MixedPendingIpoNotifier.new),
+          refreshJobProvider.overrideWith(_NoopRefresh.new),
+        ],
+        child: const MaterialApp(home: DashboardScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Initially on Open tab (Mainboard): only the open Mainboard IPO is shown.
+    expect(find.text('Open Pending Co'), findsOneWidget);
+    expect(find.text('Closed Pending Co'), findsNothing);
+    expect(find.text('Closed SME Pending Co'), findsNothing);
+
+    await tester.tap(find.text('Pending'));
+    await tester.pumpAndSettle();
+
+    // Switches to Applied tab + All boards and displays all pending IPOs.
+    expect(find.text('Showing: PENDING (3)'), findsOneWidget);
+    expect(find.text('Open Pending Co'), findsOneWidget);
+    expect(find.text('Closed Pending Co'), findsOneWidget);
+    expect(find.text('Closed SME Pending Co'), findsOneWidget);
+    expect(find.text('Closed Not Allotted Co'), findsNothing);
+    expect(find.text('All'), findsOneWidget);
+    expect(find.text('SME'), findsOneWidget);
+    expect(find.text('MAINBOARD'), findsWidgets);
+
+    // Clearing the filter restores the previous Mainboard dropdown selection.
+    await tester.tap(find.text('Clear Filter'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mainboard'), findsOneWidget);
+    expect(find.text('Closed SME Pending Co'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Dashboard Not Allotted filter includes not-allotted PANs and excludes them from Pending', (tester) async {
