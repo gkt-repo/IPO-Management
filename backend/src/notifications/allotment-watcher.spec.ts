@@ -1,12 +1,19 @@
+import 'reflect-metadata';
+import { Test } from '@nestjs/testing';
 import { AllotmentStatus, NotificationType } from '@prisma/client';
-import {
-  buildAllotmentNotificationContent,
-  buildDedupeKey,
-} from './notification.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { PanService } from '../pan/pan.service';
+import { PeekService } from '../peek/peek.service';
+import { IpoService } from '../ipo/ipo.service';
+import { NotificationService } from './notification.service';
 import {
   AllotmentWatcherService,
   shouldNotifyNotAllotted,
 } from './allotment-watcher.service';
+import {
+  buildAllotmentNotificationContent,
+  buildDedupeKey,
+} from './notification.service';
 
 describe('notification content & privacy', () => {
   it('formats single and multi-PAN copy using holder labels only', () => {
@@ -487,6 +494,24 @@ describe('AllotmentWatcherService', () => {
     await h.watcher.executeCycle(new Date('2026-10-29T12:00:00Z'));
     expect(h.peekService.checkAllotment).toHaveBeenCalledTimes(1);
     expect(h.deliveries).toHaveLength(1);
+  });
+
+  it('resolves IpoService via forwardRef when NestJS constructs AllotmentWatcherService', async () => {
+    const mockIpoService = { syncDynamicCataloguesIfDue: jest.fn(async () => undefined) };
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        AllotmentWatcherService,
+        { provide: PrismaService, useValue: {} },
+        { provide: PanService, useValue: {} },
+        { provide: PeekService, useValue: {} },
+        { provide: NotificationService, useValue: {} },
+        { provide: IpoService, useValue: mockIpoService },
+      ],
+    }).compile();
+
+    const watcher = moduleRef.get(AllotmentWatcherService);
+    expect((watcher as any).ipoService).toBe(mockIpoService);
+    await moduleRef.close();
   });
 });
 

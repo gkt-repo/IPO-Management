@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
+import { forwardRef, Inject, Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
 import { AllotmentStatus, IPO } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PanService } from '../pan/pan.service';
@@ -69,7 +69,7 @@ export class AllotmentWatcherService implements OnModuleDestroy {
     private readonly panService: PanService,
     private readonly peekService: PeekService,
     private readonly notificationService: NotificationService,
-    @Optional() private readonly ipoService?: IpoService,
+    @Optional() @Inject(forwardRef(() => IpoService)) private readonly ipoService?: IpoService,
   ) {}
 
   private get enabled(): boolean {
@@ -178,7 +178,11 @@ export class AllotmentWatcherService implements OnModuleDestroy {
       )
       .map(({ ipo }) => ipo.id);
 
-    if (
+    if (needsDiscoveryIds.length > 0 && !this.ipoService) {
+      this.logger.warn(
+        `Watcher discovery gate unavailable (IpoService not injected); ${needsDiscoveryIds.length} IPO(s) cannot resolve registrar client IDs.`,
+      );
+    } else if (
       needsDiscoveryIds.length > 0 &&
       this.ipoService &&
       now.getTime() - this.lastDiscoveryAttemptAt >=
