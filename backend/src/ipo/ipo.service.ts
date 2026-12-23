@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, BadRequestException, OnModuleInit, Optional, Inject, forwardRef } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, ServiceUnavailableException, OnModuleInit, Optional, Inject, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { PeekService } from '../peek/peek.service';
 import { MarketPriceService } from './market-price.service';
@@ -6,6 +6,7 @@ import { AllotmentStatus, IssueType, Prisma } from '@prisma/client';
 import { biddingTime, ipoLifecycle } from './ipo-lifecycle';
 import { CatalogueService } from './catalogue.service';
 import { GmpService } from './gmp.service';
+import { IpoArchiveService } from './ipo-archive.service';
 import { companyKey, CompanyFinancials, SubscriptionSnapshot } from './catalogue-parser';
 import { lockUser } from '../common/user-lock';
 import { ToggleAppliedDto } from './dto/toggle-applied.dto';
@@ -44,6 +45,7 @@ export class IpoService implements OnModuleInit {
     private readonly gmpService: GmpService,
     @Optional() @Inject(forwardRef(() => AllotmentWatcherService))
     private readonly allotmentWatcherService?: AllotmentWatcherService,
+    @Optional() private readonly archive?: IpoArchiveService,
   ) {}
 
   async onModuleInit() {
@@ -51,6 +53,12 @@ export class IpoService implements OnModuleInit {
       await this.repairLegacySchedules();
     } catch (err: any) {
       this.logger.warn(`Legacy schedule repair deferred: ${err.message}`);
+    }
+
+    if (this.archive) {
+      this.archive.backfillExistingSnapshots().catch((err: any) => {
+        this.logger.warn(`Archive backfill deferred: ${err.message}`);
+      });
     }
 
     // Start schedule refresh independently of registrar availability. Identity
@@ -66,6 +74,19 @@ export class IpoService implements OnModuleInit {
 
   getCatalogueStatus() { return this.catalogueService.getStatus(); }
   getGmpStatus() { return this.gmpService.getStatus(); }
+
+  private requireArchive(): IpoArchiveService {
+    if (!this.archive) {
+      throw new ServiceUnavailableException('IPO archive service is unavailable');
+    }
+    return this.archive;
+  }
+
+  getIpoHistory(id: string) { return this.requireArchive().getIpoHistory(id); }
+  getDatasetSummary() { return this.requireArchive().getDatasetSummary(); }
+  exportDataset(dataset?: string, format?: string) {
+    return this.requireArchive().exportDataset(dataset, format);
+  }
 
   /** Repair only exact legacy seed schedules; never overwrite imported schedules. */
   async repairLegacySchedules() {

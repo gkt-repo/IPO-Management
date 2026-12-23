@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Put, Param, Query, Body, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Put, Param, Query, Body, Res, UseGuards } from '@nestjs/common';
+import { Response } from 'express';
 import { IpoService } from './ipo.service';
 import { JwtAuthGuard } from '../common/jwt-auth.guard';
 import { CurrentUser } from '../common/current-user.decorator';
@@ -30,6 +31,23 @@ export class IpoController {
     return this.ipoService.getGmpStatus();
   }
 
+  @Get('dataset/summary')
+  getDatasetSummary() {
+    return this.ipoService.getDatasetSummary();
+  }
+
+  @Get('dataset/export')
+  async exportDataset(
+    @Res() res: Response,
+    @Query('dataset') dataset?: string,
+    @Query('format') format?: string,
+  ) {
+    const exported = await this.ipoService.exportDataset(dataset, format);
+    res.setHeader('Content-Type', exported.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
+    res.send(exported.body);
+  }
+
   @Get('dashboard')
   async getDashboardSummary(
     @CurrentUser() user: { id: string },
@@ -59,6 +77,11 @@ export class IpoController {
     @Body() dto: ToggleAppliedDto,
   ) {
     return this.ipoService.toggleApplied(id, user.id, dto);
+  }
+
+  @Get(':id/history')
+  async getIpoHistory(@Param('id') id: string) {
+    return this.ipoService.getIpoHistory(id);
   }
 
   @Get(':id')

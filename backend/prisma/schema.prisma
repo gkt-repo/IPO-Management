@@ -142,6 +142,9 @@ model IPO {
   checks                 AllotmentCheck[]
   history                AllotmentHistory[]
   notifications          Notification[]
+  subscriptionSnapshots  IpoSubscriptionSnapshot[]
+  marketPriceSnapshots   IpoMarketPriceSnapshot[]
+  financialSnapshots     IpoFinancialSnapshot[]
 
   @@index([registrar])
   @@index([isActive])
@@ -274,4 +277,97 @@ model Notification {
   @@index([userId, readAt])
   @@index([pushStatus, createdAt])
   @@map("notifications")
+}
+
+model IpoSubscriptionSnapshot {
+  id                  String   @id @default(uuid())
+  ipoId               String
+  ipo                 IPO      @relation(fields: [ipoId], references: [id], onDelete: Cascade)
+  snapshotDate        DateTime @db.Date // IST calendar day ("YYYY-MM-DD")
+  biddingDay          Int?     // 1-based day within [openDate, closeDate]
+  source              String   // "NSE" | "GROWW"
+  isFinal             Boolean  @default(false)
+
+  totalTimes          Float?
+  qibTimes            Float?
+  niiTimes            Float?
+  bniiTimes           Float?
+  sniiTimes           Float?
+  retailTimes         Float?
+  employeeTimes       Float?
+  shareholderTimes    Float?
+
+  totalSharesOffered  Float?
+  totalSharesBid      Float?
+  qibSharesOffered    Float?
+  qibSharesBid        Float?
+  niiSharesOffered    Float?
+  niiSharesBid        Float?
+  bniiSharesOffered   Float?
+  bniiSharesBid       Float?
+  sniiSharesOffered   Float?
+  sniiSharesBid       Float?
+  retailSharesOffered Float?
+  retailSharesBid     Float?
+
+  categories          Json     // Full SubscriptionCategory[] snapshot
+  sourceUpdatedAt     DateTime?
+  capturedAt          DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@unique([ipoId, snapshotDate])
+  @@index([snapshotDate])
+  @@index([ipoId, isFinal])
+  @@map("ipo_subscription_snapshots")
+}
+
+model IpoMarketPriceSnapshot {
+  id               String   @id @default(uuid())
+  ipoId            String
+  ipo              IPO      @relation(fields: [ipoId], references: [id], onDelete: Cascade)
+  tradeDate        DateTime @db.Date // IST calendar day ("YYYY-MM-DD")
+  daysSinceListing Int?     // 0 on first trade date
+  open             Float?
+  high             Float?
+  low              Float?
+  close            Float?
+  volume           Float?
+  source           String   @default("YAHOO")
+  capturedAt       DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([ipoId, tradeDate])
+  @@index([tradeDate])
+  @@map("ipo_market_price_snapshots")
+}
+
+model IpoFinancialSnapshot {
+  id            String   @id @default(uuid())
+  ipoId         String
+  ipo           IPO      @relation(fields: [ipoId], references: [id], onDelete: Cascade)
+  fiscalYear    String   // e.g. "2025"
+  revenueCr     Float?
+  profitCr      Float?
+  totalAssetsCr Float?
+  source        String   @default("GROWW")
+  capturedAt    DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([ipoId, fiscalYear])
+  @@index([fiscalYear])
+  @@map("ipo_financial_snapshots")
+}
+
+model MarketRegimeSnapshot {
+  id         String   @id @default(uuid())
+  symbol     String   // e.g. "^NSEI" (Nifty 50), "^INDIAVIX" (India VIX)
+  tradeDate  DateTime @db.Date // IST calendar day ("YYYY-MM-DD")
+  close      Float
+  source     String   @default("YAHOO")
+  capturedAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([symbol, tradeDate])
+  @@index([tradeDate])
+  @@map("market_regime_snapshots")
 }

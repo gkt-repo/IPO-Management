@@ -1,5 +1,6 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { IpoArchiveService } from './ipo-archive.service';
 import {
   CatalogueIssue,
   companyKey,
@@ -45,7 +46,10 @@ export class CatalogueService implements OnModuleDestroy {
     lastSuccessAt: null, sources: [], errors: [], updated: 0,
   };
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly archive?: IpoArchiveService,
+  ) {}
 
   start() {
     this.timer ??= setInterval(() => { void this.refreshIfDue(); }, INTERVAL_MS);
@@ -225,15 +229,41 @@ export class CatalogueService implements OnModuleDestroy {
         },
       };
       try {
+        let savedId: string;
         if (old) {
           await this.prisma.iPO.update({ where: { id: old.id }, data });
+          savedId = old.id;
         } else {
           const slug = issue.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
           const created = await this.prisma.iPO.create({ data: { ...data, name: issue.name, slug, isActive: true } });
           byName.set(companyKey(issue.name), created);
           bySymbol.set(issue.exchangeSymbol, created);
+          savedId = created.id;
         }
         updated++;
+
+        if (this.archive) {
+          const shouldRecordSub =
+            !!nextSub && (!!nseSub || !!issue.subscription || nextSub.final !== effectivePrevSub?.final);
+          if (shouldRecordSub && nextSub) {
+            try {
+              await this.archive.recordSubscriptionSnapshot(savedId, nextSub, {
+                openDate: issue.openDate,
+                closeDate: issue.closeDate,
+                now,
+              });
+            } catch (archiveErr: any) {
+              this.logger.warn(`Subscription snapshot archive failed for ${issue.exchangeSymbol}: ${archiveErr.message}`);
+            }
+          }
+          if (issue.financials) {
+            try {
+              await this.archive.recordFinancialSnapshots(savedId, issue.financials);
+            } catch (archiveErr: any) {
+              this.logger.warn(`Financial snapshot archive failed for ${issue.exchangeSymbol}: ${archiveErr.message}`);
+            }
+          }
+        }
       } catch (error) {
         errors.push(`Save ${issue.exchangeSymbol}: ${error.code ?? 'database error'}`);
       }
