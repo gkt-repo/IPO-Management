@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 import * as crypto from 'crypto';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
+import { canAccessDataTools } from '../common/data-tools-access.guard';
 import { EmailService } from './email.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
@@ -70,6 +71,7 @@ export class AuthService {
         email: user.email,
         fullName: user.fullName,
         role: user.role,
+        canAccessDataTools: canAccessDataTools(user),
         createdAt: user.createdAt,
       },
       accessToken: token,
@@ -99,6 +101,7 @@ export class AuthService {
         email: user.email,
         fullName: user.fullName,
         role: user.role,
+        canAccessDataTools: canAccessDataTools(user),
         createdAt: user.createdAt,
       },
       accessToken: token,
@@ -132,7 +135,10 @@ export class AuthService {
       throw new UnauthorizedException('User not found');
     }
 
-    return user;
+    return {
+      ...user,
+      canAccessDataTools: canAccessDataTools(user),
+    };
   }
 
   async getPasswordHint(rawEmail: string): Promise<{ hint: string | null; message: string }> {

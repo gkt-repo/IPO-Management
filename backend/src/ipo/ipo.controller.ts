@@ -2,6 +2,7 @@ import { Controller, Get, Post, Put, Param, Query, Body, Res, UseGuards } from '
 import { Response } from 'express';
 import { IpoService } from './ipo.service';
 import { JwtAuthGuard } from '../common/jwt-auth.guard';
+import { DataToolsAccessGuard } from '../common/data-tools-access.guard';
 import { CurrentUser } from '../common/current-user.decorator';
 import { ToggleAppliedDto } from './dto/toggle-applied.dto';
 
@@ -21,21 +22,25 @@ export class IpoController {
     return this.ipoService.listIpos(user.id, { status, issueType, search, panId });
   }
 
+  @UseGuards(DataToolsAccessGuard)
   @Get('catalogue-status')
   getCatalogueStatus() {
     return this.ipoService.getCatalogueStatus();
   }
 
+  @UseGuards(DataToolsAccessGuard)
   @Get('gmp-status')
   getGmpStatus() {
     return this.ipoService.getGmpStatus();
   }
 
+  @UseGuards(DataToolsAccessGuard)
   @Get('dataset/summary')
   getDatasetSummary() {
     return this.ipoService.getDatasetSummary();
   }
 
+  @UseGuards(DataToolsAccessGuard)
   @Get('dataset/export')
   async exportDataset(
     @Res() res: Response,
@@ -56,6 +61,7 @@ export class IpoController {
     return this.ipoService.getDashboardSummary(user.id, panId);
   }
 
+  @UseGuards(DataToolsAccessGuard)
   @Post('sync-listing-prices')
   async syncListingPrices() {
     return this.ipoService.syncListingPrices();
@@ -79,6 +85,7 @@ export class IpoController {
     return this.ipoService.toggleApplied(id, user.id, dto);
   }
 
+  @UseGuards(DataToolsAccessGuard)
   @Get(':id/history')
   async getIpoHistory(@Param('id') id: string) {
     return this.ipoService.getIpoHistory(id);

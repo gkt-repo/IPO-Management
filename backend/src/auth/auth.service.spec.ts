@@ -83,7 +83,47 @@ describe('AuthService - Password Hint & Email OTP Reset', () => {
       tokenVersion: 0,
     });
     expect(result.user).not.toHaveProperty('tokenVersion');
+    expect(result.user.canAccessDataTools).toBe(false);
     expect(result.accessToken).toBe('mock_jwt_token');
+  });
+
+  it('sets canAccessDataTools from DATA_TOOLS_ALLOWED_EMAILS and ADMIN role in getCurrentUser', async () => {
+    const prev = process.env.DATA_TOOLS_ALLOWED_EMAILS;
+    process.env.DATA_TOOLS_ALLOWED_EMAILS = 'owner@example.com';
+    try {
+      prisma.user.findUnique
+        .mockResolvedValueOnce({
+          id: 'u-owner',
+          email: 'owner@example.com',
+          fullName: 'Owner',
+          role: 'USER',
+          createdAt: new Date(),
+          savedPans: [],
+        })
+        .mockResolvedValueOnce({
+          id: 'u-admin',
+          email: 'someone@example.com',
+          fullName: 'Admin',
+          role: 'ADMIN',
+          createdAt: new Date(),
+          savedPans: [],
+        })
+        .mockResolvedValueOnce({
+          id: 'u-guest',
+          email: 'guest@example.com',
+          fullName: 'Guest',
+          role: 'USER',
+          createdAt: new Date(),
+          savedPans: [],
+        });
+
+      expect((await service.getCurrentUser('u-owner')).canAccessDataTools).toBe(true);
+      expect((await service.getCurrentUser('u-admin')).canAccessDataTools).toBe(true);
+      expect((await service.getCurrentUser('u-guest')).canAccessDataTools).toBe(false);
+    } finally {
+      if (prev === undefined) delete process.env.DATA_TOOLS_ALLOWED_EMAILS;
+      else process.env.DATA_TOOLS_ALLOWED_EMAILS = prev;
+    }
   });
 
   it('should return hint when account has a password hint', async () => {
