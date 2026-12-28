@@ -7,7 +7,7 @@ import { biddingTime, ipoLifecycle } from './ipo-lifecycle';
 import { CatalogueService } from './catalogue.service';
 import { GmpService } from './gmp.service';
 import { IpoArchiveService } from './ipo-archive.service';
-import { companyKey, CompanyFinancials, SubscriptionSnapshot } from './catalogue-parser';
+import { cleanRegistrarIssueName, companyKey, CompanyFinancials, SubscriptionSnapshot } from './catalogue-parser';
 import { lockUser } from '../common/user-lock';
 import { ToggleAppliedDto } from './dto/toggle-applied.dto';
 import { AllotmentWatcherService } from '../notifications/allotment-watcher.service';
@@ -154,6 +154,91 @@ export class IpoService implements OnModuleInit {
     return this.registrarSyncInFlight;
   }
 
+  private hasSchedule(ipo: { openDate?: Date | null; closeDate?: Date | null; listingDate?: Date | null }): boolean {
+    return !!(ipo.openDate && ipo.closeDate) || !!ipo.listingDate;
+  }
+
+  private async mergeDuplicateIpoIntoScheduled(
+    orphan: { id: string; externalId: string | null; name: string },
+    target: { id: string; externalId: string | null; name: string },
+    identity: { externalId: string; registrar: string; officialVerificationUrl: string },
+  ) {
+    const statusRank: Record<AllotmentStatus, number> = {
+      [AllotmentStatus.ALLOTTED]: 4,
+      [AllotmentStatus.NOT_ALLOTTED]: 3,
+      [AllotmentStatus.NOT_SUPPORTED]: 2,
+      [AllotmentStatus.LOOKUP_FAILED]: 1,
+      [AllotmentStatus.PENDING]: 0,
+    };
+
+    await this.prisma.$transaction(async (tx) => {
+      const [orphanChecks, targetChecks] = await Promise.all([
+        tx.allotmentCheck.findMany({ where: { ipoId: orphan.id } }),
+        tx.allotmentCheck.findMany({ where: { ipoId: target.id } }),
+      ]);
+      const targetByPan = new Map(targetChecks.map((c) => [c.savedPanId, c]));
+
+      for (const oc of orphanChecks) {
+        const tc = targetByPan.get(oc.savedPanId);
+        if (!tc) {
+          await tx.allotmentCheck.update({
+            where: { id: oc.id },
+            data: { ipoId: target.id },
+          });
+          continue;
+        }
+        const ocRank = statusRank[oc.status];
+        const tcRank = statusRank[tc.status];
+        const winner =
+          ocRank > tcRank || (ocRank === tcRank && oc.checkedAt > tc.checkedAt) ? oc : tc;
+        const notifiedForWinner =
+          oc.notifiedOutcome === winner.status
+            ? oc
+            : tc.notifiedOutcome === winner.status
+              ? tc
+              : null;
+        const latestAutoCheckedAt =
+          oc.lastAutoCheckedAt && tc.lastAutoCheckedAt
+            ? oc.lastAutoCheckedAt > tc.lastAutoCheckedAt
+              ? oc.lastAutoCheckedAt
+              : tc.lastAutoCheckedAt
+            : oc.lastAutoCheckedAt ?? tc.lastAutoCheckedAt ?? null;
+
+        await tx.allotmentCheck.update({
+          where: { id: tc.id },
+          data: {
+            status: winner.status,
+            allottedQuantity: winner.allottedQuantity,
+            hasApplied: winner.status === AllotmentStatus.ALLOTTED || oc.hasApplied || tc.hasApplied,
+            latestAttemptStatus: winner.latestAttemptStatus,
+            source: winner.source,
+            checkedAt: winner.checkedAt,
+            errorCode: winner.errorCode,
+            diagnosticMessage: winner.diagnosticMessage,
+            notifiedOutcome: notifiedForWinner?.notifiedOutcome ?? null,
+            notifiedAt: notifiedForWinner?.notifiedAt ?? null,
+            consecutiveNotAllotted:
+              winner.status === AllotmentStatus.NOT_ALLOTTED
+                ? Math.max(oc.consecutiveNotAllotted ?? 0, tc.consecutiveNotAllotted ?? 0)
+                : 0,
+            lastAutoCheckedAt: latestAutoCheckedAt,
+          },
+        });
+        await tx.allotmentCheck.delete({ where: { id: oc.id } });
+      }
+
+      await tx.allotmentHistory.updateMany({ where: { ipoId: orphan.id }, data: { ipoId: target.id } });
+      await tx.notification.updateMany({ where: { ipoId: orphan.id }, data: { ipoId: target.id } });
+      // Release the unique externalId before moving it onto the scheduled row.
+      await tx.iPO.update({ where: { id: orphan.id }, data: { externalId: null, isActive: false } });
+      await tx.iPO.update({ where: { id: target.id }, data: identity });
+    });
+
+    this.logger.log(
+      `Merged undated duplicate IPO "${orphan.name}" (${orphan.id}) into scheduled "${target.name}" (${target.id}) for ${identity.registrar}:${identity.externalId}`,
+    );
+  }
+
   /**
    * Dynamically fetch live IPO catalogues from KFintech and MUFG Intime portals.
    */
@@ -170,30 +255,50 @@ export class IpoService implements OnModuleInit {
     const existing = await this.prisma.iPO.findMany();
 
     for (const item of allDiscovered) {
-      const slug = item.name
+      const cleanedName = cleanRegistrarIssueName(item.name);
+      const slug = cleanedName
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-+|-+$/g, '');
 
       try {
-        const match = existing.find((ipo) =>
-          (ipo.registrar === item.registrar && ipo.externalId === item.externalId) ||
-          companyKey(ipo.name) === companyKey(item.name),
+        const itemKey = companyKey(cleanedName);
+        const byExternalId = existing.find((ipo) =>
+          ipo.registrar === item.registrar && ipo.externalId === item.externalId,
         );
+        const nameCandidates = existing.filter(
+          (ipo) => ipo.id !== byExternalId?.id && ipo.isActive && companyKey(ipo.name) === itemKey,
+        );
+        const scheduledByName = nameCandidates.find((ipo) => this.hasSchedule(ipo));
+        const byName = scheduledByName ?? nameCandidates[0];
         const identity = {
           externalId: item.externalId,
           registrar: item.registrar,
           officialVerificationUrl: item.officialVerificationUrl,
         };
-        if (match) {
-          await this.prisma.iPO.update({ where: { id: match.id }, data: identity });
+        if (
+          byExternalId &&
+          !this.hasSchedule(byExternalId) &&
+          scheduledByName &&
+          (!scheduledByName.externalId || scheduledByName.externalId === item.externalId)
+        ) {
+          await this.mergeDuplicateIpoIntoScheduled(byExternalId, scheduledByName, identity);
+          byExternalId.externalId = null;
+          byExternalId.isActive = false;
+          Object.assign(scheduledByName, identity);
         } else {
-          const created = await this.prisma.iPO.create({ data: {
-            ...identity, name: item.name, slug,
-            issueType: item.issueType === 'SME' ? IssueType.SME : IssueType.MAINBOARD,
-            isActive: true,
-          } });
-          existing.push(created);
+          const match = byExternalId ?? byName;
+          if (match) {
+            await this.prisma.iPO.update({ where: { id: match.id }, data: identity });
+            Object.assign(match, identity);
+          } else {
+            const created = await this.prisma.iPO.create({ data: {
+              ...identity, name: cleanedName, slug,
+              issueType: item.issueType === 'SME' ? IssueType.SME : IssueType.MAINBOARD,
+              isActive: true,
+            } });
+            existing.push(created);
+          }
         }
       } catch (err: any) {
         this.logger.warn(`Registrar identity sync failed for ${item.name} (${item.registrar}:${item.externalId}): ${err?.code ?? err?.message ?? 'unknown error'}`);

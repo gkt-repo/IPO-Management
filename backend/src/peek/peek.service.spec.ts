@@ -268,4 +268,35 @@ describe('registrar response validation', () => {
       errorCode: 'ZERO_SHARES_ALLOTTED',
     });
   });
+
+  it('normalizes MUFG registrar names with InvIT and year suffixes during discovery', async () => {
+    const svc = new PeekService();
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        d: '<NewDataSet>'
+          + '<Table><company_id>11992</company_id><companyname>NDR Invit Trust - Invit IPO-2026</companyname></Table>'
+          + '<Table><company_id>11991</company_id><companyname>Anjali Labtech Limited - IPO</companyname></Table>'
+          + '</NewDataSet>',
+      }),
+    })) as any;
+
+    const discovered = await svc.discoverMufgIpos();
+    expect(discovered).toEqual([
+      {
+        externalId: '11992',
+        name: 'NDR Invit Trust',
+        registrar: 'MUFG_INTIME',
+        officialVerificationUrl: 'https://in.mpms.mufg.com/Initial_Offer/public-issues.html',
+        issueType: 'MAINBOARD',
+      },
+      {
+        externalId: '11991',
+        name: 'Anjali Labtech Limited',
+        registrar: 'MUFG_INTIME',
+        officialVerificationUrl: 'https://in.mpms.mufg.com/Initial_Offer/public-issues.html',
+        issueType: 'MAINBOARD',
+      },
+    ]);
+  });
 });

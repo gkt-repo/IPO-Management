@@ -329,4 +329,202 @@ describe('IPO listing filters, legacy data repair, and multi-PAN aggregation', (
     const detail = await service.getIpoDetails('ipo-fin', 'user');
     expect(detail.ipo.financials).toEqual(financials);
   });
+
+  it('merges an undated MUFG orphan duplicate into its scheduled IPO without losing checks or history', async () => {
+    const order: string[] = [];
+    const scheduled: any = {
+      id: 'ipo-scheduled',
+      name: 'NDR INVIT Trust',
+      slug: 'ndr-invit-trust',
+      issueType: 'MAINBOARD',
+      openDate: new Date('2026-12-18'),
+      closeDate: new Date('2026-12-22'),
+      allotmentDate: new Date('2026-12-28'),
+      listingDate: new Date('2026-12-31'),
+      externalId: null,
+      registrar: 'MUFG_INTIME',
+      officialVerificationUrl: 'https://in.mpms.mufg.com/Initial_Offer/public-issues.html',
+      isActive: true,
+    };
+    const orphan: any = {
+      id: 'ipo-orphan',
+      name: 'NDR Invit Trust - Invit IPO-2026',
+      slug: 'ndr-invit-trust-invit-ipo-2026',
+      issueType: 'MAINBOARD',
+      openDate: null,
+      closeDate: null,
+      allotmentDate: null,
+      listingDate: null,
+      externalId: '11992',
+      registrar: 'MUFG_INTIME',
+      officialVerificationUrl: 'https://in.mpms.mufg.com/Initial_Offer/public-issues.html',
+      isActive: true,
+    };
+    const orphanChecks = [
+      {
+        id: 'oc-1',
+        savedPanId: 'pan-1',
+        ipoId: 'ipo-orphan',
+        status: AllotmentStatus.ALLOTTED,
+        allottedQuantity: 103,
+        hasApplied: true,
+        latestAttemptStatus: AllotmentStatus.ALLOTTED,
+        source: 'MUFG_NATIVE',
+        checkedAt: new Date('2026-12-28T12:00:00Z'),
+        errorCode: null,
+        diagnosticMessage: 'Allotted 103',
+        notifiedOutcome: null,
+        notifiedAt: null,
+        consecutiveNotAllotted: 0,
+        lastAutoCheckedAt: new Date('2026-12-28T12:00:00Z'),
+      },
+      {
+        id: 'oc-2',
+        savedPanId: 'pan-2',
+        ipoId: 'ipo-orphan',
+        status: AllotmentStatus.PENDING,
+        allottedQuantity: null,
+        hasApplied: true,
+        latestAttemptStatus: AllotmentStatus.PENDING,
+        source: 'MANUAL_APPLIED',
+        checkedAt: new Date('2026-12-28T11:00:00Z'),
+        errorCode: null,
+        diagnosticMessage: null,
+        notifiedOutcome: null,
+        notifiedAt: null,
+        consecutiveNotAllotted: 0,
+        lastAutoCheckedAt: null,
+      },
+    ];
+    const targetChecks = [
+      {
+        id: 'tc-1',
+        savedPanId: 'pan-1',
+        ipoId: 'ipo-scheduled',
+        status: AllotmentStatus.NOT_ALLOTTED,
+        allottedQuantity: 0,
+        hasApplied: true,
+        latestAttemptStatus: AllotmentStatus.NOT_ALLOTTED,
+        source: 'MUFG_NATIVE',
+        checkedAt: new Date('2026-12-28T11:30:00Z'),
+        errorCode: 'NO_RECORD_FOUND',
+        diagnosticMessage: 'No record',
+        notifiedOutcome: 'NOT_ALLOTTED',
+        notifiedAt: new Date('2026-12-28T11:31:00Z'),
+        consecutiveNotAllotted: 2,
+        lastAutoCheckedAt: new Date('2026-12-28T11:30:00Z'),
+      },
+    ];
+
+    prisma.iPO.findMany.mockResolvedValue([orphan, scheduled]);
+    prisma.iPO.update = jest.fn(async ({ where, data }) => {
+      order.push(`ipo.update:${where.id}:${data.externalId}`);
+      const row = where.id === 'ipo-orphan' ? orphan : scheduled;
+      Object.assign(row, data);
+      return row;
+    });
+    prisma.allotmentCheck.findMany
+      .mockResolvedValueOnce(orphanChecks)
+      .mockResolvedValueOnce(targetChecks);
+    prisma.allotmentCheck.update = jest.fn().mockResolvedValue({});
+    prisma.allotmentCheck.delete = jest.fn().mockResolvedValue({});
+    prisma.allotmentHistory.updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    prisma.notification = { updateMany: jest.fn().mockResolvedValue({ count: 1 }) };
+
+    const peek = {
+      getOfficialRegistrarUrl: () => '',
+      discoverMufgIpos: jest.fn().mockResolvedValue([
+        {
+          externalId: '11992',
+          name: 'NDR Invit Trust',
+          registrar: 'MUFG_INTIME',
+          officialVerificationUrl: 'https://in.mpms.mufg.com/Initial_Offer/public-issues.html',
+          issueType: 'MAINBOARD',
+        },
+      ]),
+      discoverKFintechIpos: jest.fn().mockResolvedValue([]),
+    } as any;
+    const svc = new IpoService(prisma, peek, {} as any, { refreshIfDue: jest.fn() } as any, { start: jest.fn(), getStatus: jest.fn() } as any);
+
+    await svc.syncDynamicCatalogues();
+
+    // Unique externalId must be cleared on the orphan before updating the scheduled row.
+    expect(order).toEqual([
+      'ipo.update:ipo-orphan:null',
+      'ipo.update:ipo-scheduled:11992',
+    ]);
+    expect(orphan.isActive).toBe(false);
+    expect(orphan.externalId).toBeNull();
+    expect(scheduled.externalId).toBe('11992');
+    expect(prisma.allotmentCheck.update).toHaveBeenCalledWith({
+      where: { id: 'tc-1' },
+      data: expect.objectContaining({
+        status: AllotmentStatus.ALLOTTED,
+        allottedQuantity: 103,
+        hasApplied: true,
+        notifiedOutcome: null,
+        notifiedAt: null,
+        consecutiveNotAllotted: 0,
+      }),
+    });
+    expect(prisma.allotmentCheck.delete).toHaveBeenCalledWith({ where: { id: 'oc-1' } });
+    expect(prisma.allotmentCheck.update).toHaveBeenCalledWith({
+      where: { id: 'oc-2' },
+      data: { ipoId: 'ipo-scheduled' },
+    });
+    expect(prisma.allotmentHistory.updateMany).toHaveBeenCalledWith({
+      where: { ipoId: 'ipo-orphan' },
+      data: { ipoId: 'ipo-scheduled' },
+    });
+    expect(prisma.notification.updateMany).toHaveBeenCalledWith({
+      where: { ipoId: 'ipo-orphan' },
+      data: { ipoId: 'ipo-scheduled' },
+    });
+  });
+
+  it('does not overwrite a conflicting externalId on the scheduled row during duplicate check', async () => {
+    const scheduled: any = {
+      id: 'ipo-scheduled',
+      name: 'NDR INVIT Trust',
+      openDate: new Date('2026-12-18'),
+      closeDate: new Date('2026-12-22'),
+      externalId: '99999',
+      registrar: 'KFINTECH',
+      isActive: true,
+    };
+    const orphan: any = {
+      id: 'ipo-orphan',
+      name: 'NDR Invit Trust - Invit IPO-2026',
+      openDate: null,
+      closeDate: null,
+      externalId: '11992',
+      registrar: 'MUFG_INTIME',
+      isActive: true,
+    };
+    prisma.iPO.findMany.mockResolvedValue([orphan, scheduled]);
+    prisma.iPO.update = jest.fn(async ({ where, data }) => ({ where, data }));
+    const peek = {
+      getOfficialRegistrarUrl: () => '',
+      discoverMufgIpos: jest.fn().mockResolvedValue([
+        {
+          externalId: '11992',
+          name: 'NDR Invit Trust',
+          registrar: 'MUFG_INTIME',
+          officialVerificationUrl: 'https://in.mpms.mufg.com/Initial_Offer/public-issues.html',
+          issueType: 'MAINBOARD',
+        },
+      ]),
+      discoverKFintechIpos: jest.fn().mockResolvedValue([]),
+    } as any;
+    const svc = new IpoService(prisma, peek, {} as any, { refreshIfDue: jest.fn() } as any, { start: jest.fn(), getStatus: jest.fn() } as any);
+
+    await svc.syncDynamicCatalogues();
+
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.iPO.update).toHaveBeenCalledWith({
+      where: { id: 'ipo-orphan' },
+      data: expect.objectContaining({ externalId: '11992', registrar: 'MUFG_INTIME' }),
+    });
+    expect(scheduled.externalId).toBe('99999');
+  });
 });

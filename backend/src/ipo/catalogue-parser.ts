@@ -68,8 +68,14 @@ export interface CatalogueIssue {
   financials?: CompanyFinancials;
 }
 
+const REGISTRAR_ISSUE_SUFFIX = /\s*-\s*(?:(?:sme|invit|reit)\s+)?ipo(?:\s*[-/\s]\s*(?:19|20)\d{2})?\s*$/i;
+
+export function cleanRegistrarIssueName(name: string): string {
+  return name.trim().replace(REGISTRAR_ISSUE_SUFFIX, '').trim();
+}
+
 export function companyKey(name: string): string {
-  return name.toLowerCase().replace(/&/g, 'and')
+  return cleanRegistrarIssueName(name).toLowerCase().replace(/&/g, 'and')
     .replace(/\b(limited|ltd|private|pvt|sme|ipo)\b/g, '')
     .replace(/[^a-z0-9]/g, '');
 }
@@ -126,7 +132,7 @@ export function parseNse(payload: unknown, source: string): CatalogueIssue[] {
   if (!Array.isArray(payload)) throw new Error('NSE catalogue must be an array');
   return payload.flatMap((row) => {
     const board = String(row.series ?? row.securityType ?? '').toUpperCase();
-    if (!['EQ', 'BE', 'SME', 'SM', 'ST'].includes(board)) return []; // Exclude debt, rights, REITs, etc.
+    if (!['EQ', 'BE', 'EQUITY', 'SME', 'SM', 'ST', 'INVIT'].includes(board)) return []; // Exclude debt, rights, REITs, etc.
     const name = row.companyName ?? row.company;
     const symbol = row.symbol;
     const openDate = calendarDate(row.issueStartDate ?? row.ipoStartDate);

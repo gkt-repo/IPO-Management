@@ -1,5 +1,6 @@
 import {
   calendarDate,
+  cleanRegistrarIssueName,
   companyKey,
   enrichGroww,
   mergeIssues,
@@ -164,5 +165,82 @@ describe('Catalogue parsing', () => {
     expect(parseGrowwFinancials({
       financials: [{ title: 'Revenue', yearly: { '2025': 0, '2026': 0 } }],
     }, now)).toBeUndefined();
+  });
+
+  it('accepts NSE Equity and InvIT past issues, preserves Groww schedule fields, and normalizes registrar InvIT suffixes', () => {
+    const parsed = parseNse([
+      {
+        company: 'NDR InvIT Trust',
+        symbol: 'NDRINVIT',
+        securityType: 'InvIT',
+        ipoStartDate: '18-DEC-2026',
+        ipoEndDate: '22-DEC-2026',
+        listingDate: '-',
+        issuePrice: '-',
+        priceRange: 'Rs.144 to Rs.145',
+      },
+      {
+        company: 'Anjali Labtech Limited',
+        symbol: 'ANJALILAB',
+        securityType: 'Equity',
+        ipoStartDate: '18-DEC-2026',
+        ipoEndDate: '22-DEC-2026',
+        listingDate: '28-DEC-2026',
+        issuePrice: '   539',
+        priceRange: 'Rs.512 to Rs.539',
+      },
+      {
+        company: 'Example REIT',
+        symbol: 'EXREIT',
+        securityType: 'REIT',
+        ipoStartDate: '18-DEC-2026',
+        ipoEndDate: '22-DEC-2026',
+      },
+      {
+        company: 'Example Bond',
+        symbol: 'EXBOND',
+        securityType: 'DEBT',
+        ipoStartDate: '18-DEC-2026',
+        ipoEndDate: '22-DEC-2026',
+      },
+    ], 'https://www.nseindia.com/api/public-past-issues');
+
+    expect(parsed.map((i) => i.exchangeSymbol)).toEqual(['NDRINVIT', 'ANJALILAB']);
+    expect(parsed[0]).toMatchObject({
+      issueType: 'MAINBOARD',
+      priceBand: '₹144 - ₹145',
+      listingDate: undefined,
+      issuePrice: undefined,
+    });
+    expect(parsed[1]).toMatchObject({
+      issueType: 'MAINBOARD',
+      issuePrice: 539,
+    });
+
+    const growwNdr = parseGroww(page({
+      closedDataList: [{
+        companyName: 'NDR INVIT Trust',
+        symbol: 'NDRINVIT',
+        isSme: false,
+        openingDate: '2026-12-18',
+        closingDate: '2026-12-22',
+        allotmentDate: '2026-12-28',
+        listingTimestamp: 1798655400000,
+        issuePrice: 145,
+        rtaLink: 'https://in.mpms.mufg.com/Initial_Offer/public-issues.html',
+      }],
+    }), 'https://groww.in/ipo')[0];
+    const [merged] = mergeIssues([growwNdr, parsed[0]]);
+    expect(merged.allotmentDate?.toISOString()).toBe('2026-12-28T00:00:00.000Z');
+    expect(merged.listingDate?.toISOString()).toBe('2026-12-31T00:00:00.000Z');
+    expect(merged.issuePrice).toBe(145);
+    expect(merged.registrar).toBe('MUFG_INTIME');
+
+    expect(cleanRegistrarIssueName('NDR Invit Trust - Invit IPO-2026')).toBe('NDR Invit Trust');
+    expect(cleanRegistrarIssueName('Anjali Labtech Limited - IPO')).toBe('Anjali Labtech Limited');
+    expect(cleanRegistrarIssueName('Acme Corp - SME IPO 2026')).toBe('Acme Corp');
+    expect(cleanRegistrarIssueName('Bharat Highways InvIT')).toBe('Bharat Highways InvIT');
+    expect(companyKey('NDR Invit Trust - Invit IPO-2026')).toBe(companyKey('NDR INVIT Trust'));
+    expect(companyKey('2026 Technologies Limited - IPO')).toBe('2026technologies');
   });
 });

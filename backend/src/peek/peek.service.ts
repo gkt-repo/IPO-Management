@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { AllotmentStatus } from '@prisma/client';
-import { companyKey } from '../ipo/catalogue-parser';
+import { cleanRegistrarIssueName, companyKey } from '../ipo/catalogue-parser';
 
 const DISCOVERY_CACHE_TTL_MS = 5 * 60_000;
 
@@ -490,7 +490,7 @@ export class PeekService {
         const nameMatch = tableContent.match(/<companyname>([^<]+)<\/companyname>/);
         if (idMatch && nameMatch) {
           const clientId = idMatch[1].trim();
-          const name = nameMatch[1].trim().replace(/\s*-\s*IPO$/i, '').trim();
+          const name = cleanRegistrarIssueName(nameMatch[1]);
           this.mufgClientCache.set(name.toLowerCase(), clientId);
           items.push({
             externalId: clientId,
@@ -540,7 +540,7 @@ export class PeekService {
       let match;
       while ((match = regex.exec(bundle)) !== null) {
         const clientId = match[1].trim();
-        const name = match[2].trim();
+        const name = cleanRegistrarIssueName(match[2]);
         this.kfinClientCache.set(name.toLowerCase(), clientId);
         items.push({
           externalId: clientId,

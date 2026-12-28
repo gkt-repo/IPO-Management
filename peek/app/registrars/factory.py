@@ -40,6 +40,13 @@ def _normalize_name(value: str) -> str:
 
     value = value.strip().lower()
 
+    # Remove trailing registrar issue tags like "- Invit IPO-2026" or "- SME IPO".
+    value = re.sub(
+        r"\s*-\s*(?:(?:sme|invit|reit)\s+)?ipo(?:\s*[-/\s]\s*(?:19|20)\d{2})?\s*$",
+        " ",
+        value,
+    )
+
     # Replace punctuation/separators with spaces.
     value = re.sub(r"[-_/]+", " ", value)
 

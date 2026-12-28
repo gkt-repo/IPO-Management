@@ -73,3 +73,12 @@ def test_captcha_registrar_reports_lookup_failed(monkeypatch):
     monkeypatch.setattr(factory, "_refresh", AsyncMock(return_value=fake_catalog()))
     resp = client.post("/check", json={"pan": "ABCDE1234F", "ipo": "Example Bigshare IPO"})
     assert resp.json()["status"] == "lookup_failed"
+
+
+def test_normalize_name_matches_mufg_invit_year_suffix():
+    assert factory._normalize_name("NDR Invit Trust - Invit IPO-2026") == factory._normalize_name("NDR INVIT Trust")
+    assert factory._normalize_name("Bharat Highways InvIT") == "bharat highways invit"
+    assert factory._matches(
+        IPORef("mufg_intime", "11992", "NDR Invit Trust - Invit IPO-2026"),
+        "NDR INVIT Trust",
+    )
