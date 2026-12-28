@@ -21,11 +21,8 @@ class CompanyAvatar extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: color.withValues(alpha: context.isDarkMode ? 0.16 : 0.1),
-        borderRadius: BorderRadius.circular(size * 0.28),
-        border: Border.all(
-          color: color.withValues(alpha: context.isDarkMode ? 0.28 : 0.18),
-        ),
+        color: color.withValues(alpha: context.isDarkMode ? 0.14 : 0.09),
+        borderRadius: BorderRadius.circular(4),
       ),
       child: Text(
         companyMonogram(name),
@@ -33,7 +30,7 @@ class CompanyAvatar extends StatelessWidget {
           color: color,
           fontSize: size * 0.35,
           fontWeight: FontWeight.w800,
-          letterSpacing: -0.3,
+          letterSpacing: -0.2,
         ),
       ),
     );
@@ -48,24 +45,13 @@ class BoardBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final isSme = issueType.toUpperCase() == 'SME';
-    final fg = isSme ? palette.smeFg : palette.mainboardFg;
-    final bg = isSme ? palette.smeBg : palette.mainboardBg;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        issueType.toUpperCase(),
-        style: TextStyle(
-          fontSize: 10,
-          color: fg,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.3,
-        ),
+    return Text(
+      issueType.toUpperCase(),
+      style: TextStyle(
+        fontSize: 10.5,
+        color: palette.textSecondary,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.4,
       ),
     );
   }
@@ -79,35 +65,34 @@ class LifecycleBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final (fg, bg, showDot) = switch (lifecycle) {
-      IpoLifecycle.open => (palette.success, palette.successLight, true),
-      IpoLifecycle.upcoming => (palette.accent, palette.upcomingBg, false),
-      _ => (palette.textSecondary, palette.neutralLight, false),
-    };
+    final isOpen = lifecycle == IpoLifecycle.open;
+    final fg = isOpen ? palette.success : palette.textSecondary;
+    final bg = isOpen ? palette.successLight : palette.neutralLight;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(3),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (showDot) ...[
+          if (isOpen) ...[
             Container(
-              width: 6,
-              height: 6,
+              width: 5.5,
+              height: 5.5,
               decoration: BoxDecoration(color: fg, shape: BoxShape.circle),
             ),
-            const SizedBox(width: 5),
+            const SizedBox(width: 4.5),
           ],
           Text(
             lifecycle.label,
             style: TextStyle(
               color: fg,
-              fontSize: 11,
+              fontSize: 10.5,
               fontWeight: FontWeight.w700,
+              letterSpacing: 0.15,
             ),
           ),
         ],
@@ -152,10 +137,10 @@ class StatusPill extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
       decoration: BoxDecoration(
         color: visuals.bg,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(3),
         border: Border.all(color: visuals.border),
       ),
       child: Row(

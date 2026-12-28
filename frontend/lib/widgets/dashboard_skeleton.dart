@@ -43,7 +43,7 @@ class _DashboardSkeletonListState extends State<DashboardSkeletonList>
           children: List.generate(
             3,
             (index) => Padding(
-              padding: EdgeInsets.only(bottom: index == 2 ? 0 : 12),
+              padding: EdgeInsets.only(bottom: index == 2 ? 0 : 8),
               child: _SkeletonCard(color: boneColor),
             ),
           ),
@@ -58,7 +58,7 @@ class _SkeletonCard extends StatelessWidget {
 
   const _SkeletonCard({required this.color});
 
-  Widget _bone(double width, double height, {double radius = 6}) {
+  Widget _bone(double width, double height, {double radius = 3}) {
     return Container(
       width: width,
       height: height,
@@ -73,46 +73,83 @@ class _SkeletonCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     return Container(
-      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: palette.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: palette.border),
+        border: Border(
+          top: BorderSide(color: palette.border),
+          bottom: BorderSide(color: palette.border),
+        ),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              _bone(42, 42, radius: 12),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 9),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    _bone(180, 14),
-                    const SizedBox(height: 8),
-                    _bone(100, 11),
+                    _bone(34, 34, radius: 4),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: _bone(165, 14),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _bone(88, 22, radius: 20),
                   ],
                 ),
-              ),
-              _bone(62, 20, radius: 6),
-            ],
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    _bone(46, 16, radius: 3),
+                    const SizedBox(width: 6),
+                    _bone(110, 11),
+                  ],
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              _bone(56, 22, radius: 20),
-              const SizedBox(width: 10),
-              _bone(140, 12),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Container(
-            height: 48,
-            decoration: BoxDecoration(
-              color: palette.surfaceSubtle,
-              borderRadius: BorderRadius.circular(10),
+          Divider(height: 1, color: palette.borderSubtle),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _bone(50, 9),
+                      const SizedBox(height: 5),
+                      _bone(72, 12),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      _bone(54, 9),
+                      const SizedBox(height: 5),
+                      _bone(76, 12),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      _bone(46, 9),
+                      const SizedBox(height: 5),
+                      _bone(78, 12),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ],

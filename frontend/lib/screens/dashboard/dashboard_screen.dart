@@ -332,146 +332,143 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
               ),
             ),
             if (ipoState.isLoading && pageIpos.isEmpty)
-              const SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: 16),
-                sliver: SliverToBoxAdapter(child: DashboardSkeletonList()),
-              )
+              const SliverToBoxAdapter(child: DashboardSkeletonList())
             else if (pageIpos.isEmpty)
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                sliver: SliverToBoxAdapter(
-                  child: Builder(
-                    builder: (context) {
-                      final palette = context.palette;
-                      return Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 24,
-                          vertical: 34,
-                        ),
-                        decoration: BoxDecoration(
-                          color: palette.surface,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: palette.border),
-                        ),
-                        child: Column(
-                          children: [
-                            Container(
-                              width: 56,
-                              height: 56,
-                              decoration: BoxDecoration(
-                                color: palette.neutralLight,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                Icons.event_note_outlined,
-                                size: 28,
-                                color: palette.textSecondary,
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            Text(
-                              'No ${tab.label.toLowerCase()} ${boardLabel}IPOs',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 15.5,
-                                color: palette.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              ipoState.searchQuery.trim().isNotEmpty ||
-                                      ipoState.selectedStatusFilter != 'ALL'
-                                  ? 'Try clearing your search or allotment filter.'
-                                  : isAppliedTab
-                                  ? 'Mark an IPO as applied to track its allotment status here.'
-                                  : 'Swipe or switch tabs, or toggle between Mainboard and SME.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: palette.textSecondary,
-                              ),
-                            ),
-                            if (ipoState.searchQuery.trim().isNotEmpty ||
-                                ipoState.selectedStatusFilter != 'ALL') ...[
-                              const SizedBox(height: 12),
-                              OutlinedButton.icon(
-                                onPressed: () {
-                                  _searchController.clear();
-                                  ref
-                                      .read(ipoListProvider.notifier)
-                                      .setSearchQuery('');
-                                  ref
-                                      .read(ipoListProvider.notifier)
-                                      .setStatusFilter('ALL');
-                                },
-                                icon: const Icon(
-                                  Icons.clear_all_rounded,
-                                  size: 17,
-                                ),
-                                label: const Text('Clear filters'),
-                              ),
-                            ],
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                sliver: SliverList.separated(
-                  itemCount: pageIpos.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    final ipo = pageIpos[index];
-                    return IpoCard(
-                      ipo: ipo,
-                      isMultiPanAllMode: isMultiPanAllMode,
-                      totalPanCount: panState.pans.length,
-                      showBoardBadge: ipoState.selectedIssueType == 'ALL',
-                      onTap: () => context.push('/ipo/${ipo.id}'),
-                      onApplyTap: () => _handleApplyTap(
-                        ipo,
-                        ipoState,
-                        panState,
+              SliverToBoxAdapter(
+                child: Builder(
+                  builder: (context) {
+                    final palette = context.palette;
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 34,
                       ),
-                      onOpenRegistrar: ipo.officialVerificationUrl.isEmpty
-                          ? null
-                          : () => context.push(
-                                '/webview',
-                                extra: {
-                                  'url': ipo.officialVerificationUrl,
-                                  'title':
-                                      '${formatRegistrar(ipo.registrar)} Allotment Portal',
-                                },
+                      decoration: BoxDecoration(
+                        color: palette.surface,
+                        border: Border(
+                          top: BorderSide(color: palette.border),
+                          bottom: BorderSide(color: palette.border),
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 56,
+                            height: 56,
+                            decoration: BoxDecoration(
+                              color: palette.neutralLight,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.event_note_outlined,
+                              size: 28,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            'No ${tab.label.toLowerCase()} ${boardLabel}IPOs',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15.5,
+                              color: palette.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            ipoState.searchQuery.trim().isNotEmpty ||
+                                    ipoState.selectedStatusFilter != 'ALL'
+                                ? 'Try clearing your search or allotment filter.'
+                                : isAppliedTab
+                                ? 'Mark an IPO as applied to track its allotment status here.'
+                                : 'Swipe or switch tabs, or toggle between Mainboard and SME.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                          if (ipoState.searchQuery.trim().isNotEmpty ||
+                              ipoState.selectedStatusFilter != 'ALL') ...[
+                            const SizedBox(height: 12),
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                _searchController.clear();
+                                ref
+                                    .read(ipoListProvider.notifier)
+                                    .setSearchQuery('');
+                                ref
+                                    .read(ipoListProvider.notifier)
+                                    .setStatusFilter('ALL');
+                              },
+                              icon: const Icon(
+                                Icons.clear_all_rounded,
+                                size: 17,
                               ),
+                              label: const Text('Clear filters'),
+                            ),
+                          ],
+                        ],
+                      ),
                     );
                   },
                 ),
+              )
+            else
+              SliverList.separated(
+                itemCount: pageIpos.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (context, index) {
+                  final ipo = pageIpos[index];
+                  return IpoCard(
+                    ipo: ipo,
+                    isMultiPanAllMode: isMultiPanAllMode,
+                    totalPanCount: panState.pans.length,
+                    showBoardBadge: ipoState.selectedIssueType == 'ALL',
+                    onTap: () => context.push('/ipo/${ipo.id}'),
+                    onApplyTap: () => _handleApplyTap(
+                      ipo,
+                      ipoState,
+                      panState,
+                    ),
+                    onOpenRegistrar: ipo.officialVerificationUrl.isEmpty
+                        ? null
+                        : () => context.push(
+                              '/webview',
+                              extra: {
+                                'url': ipo.officialVerificationUrl,
+                                'title':
+                                    '${formatRegistrar(ipo.registrar)} Allotment Portal',
+                              },
+                            ),
+                  );
+                },
               ),
             if (unscheduled.isNotEmpty)
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                padding: const EdgeInsets.only(top: 12),
                 sliver: SliverToBoxAdapter(
                   child: Builder(
                     builder: (context) {
                       final palette = context.palette;
-                      return Container(
-                        decoration: BoxDecoration(
-                          color: palette.surface,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: palette.border),
+                      return Material(
+                        color: palette.surface,
+                        shape: Border(
+                          top: BorderSide(color: palette.border),
+                          bottom: BorderSide(color: palette.border),
                         ),
+                        clipBehavior: Clip.antiAlias,
                         child: Theme(
                           data: Theme.of(context).copyWith(
                             dividerColor: Colors.transparent,
                           ),
                           child: ExpansionTile(
+                            key: PageStorageKey(
+                              'unscheduled-expansion-${tab.name}',
+                            ),
                             tilePadding: const EdgeInsets.symmetric(
-                              horizontal: 14,
+                              horizontal: 16,
                               vertical: 2,
                             ),
                             leading: Icon(
@@ -538,6 +535,21 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     );
   }
 
+  IconData _tabIcon(DashboardTab tab, {required bool selected}) => switch (tab) {
+    DashboardTab.open =>
+      selected
+          ? Icons.radio_button_checked_rounded
+          : Icons.radio_button_unchecked_rounded,
+    DashboardTab.closed =>
+      selected ? Icons.lock_rounded : Icons.lock_outline_rounded,
+    DashboardTab.upcoming =>
+      selected ? Icons.event_rounded : Icons.event_outlined,
+    DashboardTab.applied =>
+      selected
+          ? Icons.assignment_turned_in_rounded
+          : Icons.assignment_turned_in_outlined,
+  };
+
   Widget _buildBottomTabBar(
     BuildContext context,
     IpoListState ipoState, {
@@ -545,83 +557,88 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
   }) {
     final palette = context.palette;
     final activeTab = ipoState.selectedTab;
-    return Container(
-      decoration: BoxDecoration(
-        color: palette.surface,
-        border: Border(top: BorderSide(color: palette.border)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-          child: Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: palette.segmentedTrack,
-              borderRadius: BorderRadius.circular(11),
-            ),
+    return Material(
+      color: palette.surface,
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: palette.border)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 54,
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: _dashboardTabs.map((tab) {
                 final selected = activeTab == tab;
+                final count = ipoState.tabCount(tab, now: now);
+                final fg = selected ? palette.primaryFg : palette.textSecondary;
                 return Expanded(
                   child: Semantics(
                     selected: selected,
                     button: true,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
+                    label: '${tab.label} ($count)',
+                    excludeSemantics: true,
+                    child: InkWell(
                       onTap: () => ref
                           .read(ipoListProvider.notifier)
                           .setDashboardTab(tab),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 7,
-                          horizontal: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? palette.surface
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(8.5),
-                          border: selected
-                              ? Border.all(
-                                  color: context.isDarkMode
-                                      ? palette.borderStrong
-                                      : AppColors.primary.withValues(
-                                          alpha: 0.14,
-                                        ),
-                                )
-                              : null,
-                          boxShadow: selected
-                              ? [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(
-                                      alpha: context.isDarkMode ? 0.25 : 0.08,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOutCubic,
+                            height: 2,
+                            color: selected
+                                ? palette.primaryFg
+                                : Colors.transparent,
+                          ),
+                          Expanded(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      _tabIcon(tab, selected: selected),
+                                      size: 18,
+                                      color: fg,
                                     ),
-                                    blurRadius: 5,
-                                    offset: const Offset(0, 1.5),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      '$count',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: selected
+                                            ? FontWeight.w800
+                                            : FontWeight.w600,
+                                        color: fg,
+                                        fontFeatures: tabularFigures,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  tab.label,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: selected
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: fg,
+                                    letterSpacing: -0.1,
                                   ),
-                                ]
-                              : null,
-                        ),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            '${tab.label} (${ipoState.tabCount(tab, now: now)})',
-                            textAlign: TextAlign.center,
-                            maxLines: 1,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: selected
-                                  ? FontWeight.w700
-                                  : FontWeight.w600,
-                              color: selected
-                                  ? palette.primaryFg
-                                  : palette.textSecondary,
-                              fontFeatures: tabularFigures,
+                                ),
+                              ],
                             ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   ),

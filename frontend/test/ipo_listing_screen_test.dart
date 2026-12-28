@@ -126,6 +126,50 @@ class CountingTestRefresh extends RefreshJobNotifier {
   }
 }
 
+class DelayedUnscheduledTestIpos extends IpoListNotifier {
+  @override
+  IpoListState build() {
+    final now = DateTime.now().toUtc();
+    return IpoListState(
+      isLoading: false,
+      ipos: [
+        for (var i = 0; i < 6; i++)
+          IpoItemModel(
+            id: 'open-$i',
+            name: 'Open Scheduled $i',
+            slug: 'open-$i',
+            issueType: 'MAINBOARD',
+            openDate: now.add(const Duration(days: -1)),
+            closeDate: now.add(const Duration(days: 2)),
+            registrar: 'KFINTECH',
+            officialVerificationUrl: '',
+            status: AllotmentStatusEnum.notApplied,
+          ),
+      ],
+    );
+  }
+
+  void addUnscheduledIpo() {
+    state = state.copyWith(
+      ipos: [
+        ...state.ipos,
+        IpoItemModel(
+          id: 'unsched-1',
+          name: 'Unscheduled Test IPO',
+          slug: 'unsched-1',
+          issueType: 'MAINBOARD',
+          registrar: 'KFINTECH',
+          officialVerificationUrl: '',
+          status: AllotmentStatusEnum.notApplied,
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<void> fetchIposAndSummary({bool silent = false}) async {}
+}
+
 void main() {
   testWidgets('phone listing switches bidding tabs and preserves tab on board change', (tester) async {
     tester.view.physicalSize = const Size(360, 800);
@@ -144,10 +188,10 @@ void main() {
     expect(find.text('Open Mainboard Company'), findsOneWidget);
     expect(find.text('Upcoming Mainboard Company'), findsNothing);
     expect(find.byType(NavigationBar), findsNothing);
-    expect(find.text('Open (1)'), findsOneWidget);
-    expect(find.text('Closed (2)'), findsOneWidget);
-    expect(find.text('Upcoming (1)'), findsOneWidget);
-    expect(find.text('Applied (2)'), findsOneWidget);
+    expect(find.bySemanticsLabel('Open (1)'), findsOneWidget);
+    expect(find.bySemanticsLabel('Closed (2)'), findsOneWidget);
+    expect(find.bySemanticsLabel('Upcoming (1)'), findsOneWidget);
+    expect(find.bySemanticsLabel('Applied (2)'), findsOneWidget);
     expect(find.byType(FloatingActionButton), findsOneWidget);
     expect(find.text('Refresh Allotments'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -178,27 +222,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Closed Mainboard Company'), findsOneWidget);
 
-    // Bottom segmented tabs work directly, including Open -> Applied jump.
-    await tester.tap(find.text('Open (1)'));
+    // Bottom top-indicator tabs work directly, including Open -> Applied jump.
+    await tester.tap(find.bySemanticsLabel('Open (1)'));
     await tester.pumpAndSettle();
     expect(find.text('Open Mainboard Company'), findsOneWidget);
 
-    await tester.tap(find.text('Applied (2)'));
+    await tester.tap(find.bySemanticsLabel('Applied (2)'));
     await tester.pumpAndSettle();
     expect(find.text('Open Mainboard Company'), findsOneWidget);
     expect(find.text('Applied Closed Company'), findsOneWidget);
     expect(find.text('Closed Mainboard Company'), findsNothing);
 
-    await tester.tap(find.text('Closed (2)'));
+    await tester.tap(find.bySemanticsLabel('Closed (2)'));
     await tester.pumpAndSettle();
     expect(find.text('Closed Mainboard Company'), findsOneWidget);
 
     // Jump directly Open -> Upcoming (skipping Closed) without intermediate tab flicker.
-    await tester.tap(find.text('Open (1)'));
+    await tester.tap(find.bySemanticsLabel('Open (1)'));
     await tester.pumpAndSettle();
     expect(find.text('Open Mainboard Company'), findsOneWidget);
 
-    await tester.tap(find.text('Upcoming (1)'));
+    await tester.tap(find.bySemanticsLabel('Upcoming (1)'));
     await tester.pumpAndSettle();
     expect(find.text('Upcoming Mainboard Company'), findsOneWidget);
     await tester.tap(find.byType(DropdownButton<String>));
@@ -207,8 +251,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Upcoming SME Company'), findsOneWidget);
     expect(find.text('Upcoming Mainboard Company'), findsNothing);
-    expect(find.text('Applied (0)'), findsOneWidget);
-    await tester.tap(find.text('Applied (0)'));
+    expect(find.bySemanticsLabel('Applied (0)'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Applied (0)'));
     await tester.pumpAndSettle();
     expect(find.text('No applied SME IPOs'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -244,7 +288,7 @@ void main() {
     expect(nested.outerController.offset, greaterThan(0));
 
     // 2. Switch to Closed tab (inner offset is 0 while outer header is collapsed).
-    await tester.tap(find.text('Closed (1)'));
+    await tester.tap(find.bySemanticsLabel('Closed (1)'));
     await tester.pumpAndSettle();
     expect(nested.outerController.offset, greaterThan(0));
 
@@ -255,7 +299,7 @@ void main() {
 
     // 4. Switch back to Open, scroll down again, then swipe down multiple times
     // to scroll back up to the top without triggering refresh.
-    await tester.tap(find.text('Open (15)'));
+    await tester.tap(find.bySemanticsLabel('Open (15)'));
     await tester.pumpAndSettle();
     await tester.drag(find.byType(PageView), const Offset(0, -500));
     await tester.pumpAndSettle();
@@ -283,6 +327,61 @@ void main() {
     await tester.drag(find.byType(PageView), const Offset(0, 350));
     await tester.pumpAndSettle();
     expect(refreshNotifier.manualRefreshCount, 1);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('unscheduled ExpansionTile does not collide with tab PageStorageKey', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    late DelayedUnscheduledTestIpos ipoNotifier;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        ipoListProvider.overrideWith(() {
+          ipoNotifier = DelayedUnscheduledTestIpos();
+          return ipoNotifier;
+        }),
+        panProvider.overrideWith(TestPan.new),
+        refreshJobProvider.overrideWith(TestRefresh.new),
+      ],
+      child: const MaterialApp(home: DashboardScreen()),
+    ));
+    await tester.pumpAndSettle();
+
+    // Scroll first so the Open tab CustomScrollView saves a double scroll offset.
+    await tester.drag(find.byType(PageView), const Offset(0, -250));
+    await tester.pumpAndSettle();
+
+    // Mounting the unscheduled ExpansionTile afterward must not throw on PageStorage.
+    ipoNotifier.addUnscheduledIpo();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(ErrorWidget), findsNothing);
+    expect(find.text('Dates unavailable (1)', skipOffstage: false), findsOneWidget);
+
+    // Scroll further so the ExpansionTile is in view, expand it, then switch tabs
+    // away and back to confirm saved bool/double PageStorage entries stay isolated.
+    await tester.drag(find.byType(PageView), const Offset(0, -500));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dates unavailable (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Unscheduled Test IPO'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.bySemanticsLabel('Upcoming (0)'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ErrorWidget), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.bySemanticsLabel('Open (6)'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ErrorWidget), findsNothing);
+    expect(find.text('Dates unavailable (1)'), findsOneWidget);
+    expect(find.text('Unscheduled Test IPO'), findsOneWidget);
+    expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });

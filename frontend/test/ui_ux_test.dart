@@ -193,8 +193,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('MUFG Intime'), findsOneWidget);
+    expect(find.text('MUFG Intime'), findsNothing);
     expect(find.text('Open MUFG Intime'), findsNothing);
+    expect(tester.getSize(find.byType(IpoCard).first).width, 360.0);
     expect(find.byTooltip('Clear search'), findsNothing);
     expect(
       find.descendant(
@@ -410,6 +411,12 @@ void main() {
 
     await pumpWithGmp(35, 29.2);
     expect(tester.widget<Text>(find.text('GMP ₹35 (+29.2%)')).style?.color, AppColors.success);
+    final gmpBox = find.ancestor(
+      of: find.text('GMP ₹35 (+29.2%)'),
+      matching: find.byType(Container),
+    ).first;
+    final gmpDecoration = tester.widget<Container>(gmpBox).decoration as BoxDecoration;
+    expect(gmpDecoration.borderRadius, BorderRadius.circular(20));
     expect(tester.takeException(), isNull);
   });
 
