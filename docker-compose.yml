@@ -67,7 +67,7 @@ services:
       - SMTP_PORT=${SMTP_PORT:-587}
       - SMTP_USER=${SMTP_USER:-}
       - SMTP_PASS=${SMTP_PASS:-}
-      - SMTP_FROM=${SMTP_FROM:-}
+      - "SMTP_FROM=${SMTP_FROM:-IPO Allotment Tracker <official.ipo.tracker@gmail.com>}"
       - GMP_MULTI_SOURCE_ENABLED=${GMP_MULTI_SOURCE_ENABLED:-true}
       - GMP_INTERVAL_MINUTES=${GMP_INTERVAL_MINUTES:-55}
       - IPOGURU_API_KEY=${IPOGURU_API_KEY:-}

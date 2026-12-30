@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import nodemailer, { Transporter } from 'nodemailer';
 
+const DEFAULT_SMTP_FROM = 'IPO Allotment Tracker <official.ipo.tracker@gmail.com>';
+
 @Injectable()
 export class EmailService {
   private readonly logger = new Logger(EmailService.name);
@@ -13,9 +15,7 @@ export class EmailService {
     const user = process.env.SMTP_USER?.trim() || '';
     const pass = process.env.SMTP_PASS?.trim() || '';
 
-    this.fromAddress =
-      process.env.SMTP_FROM?.trim() ||
-      (user ? `IPO Allotment Tracker <${user}>` : 'IPO Allotment Tracker <no-reply@ipo-tracker.local>');
+    this.fromAddress = process.env.SMTP_FROM?.trim() || DEFAULT_SMTP_FROM;
 
     if (host && user && pass && Number.isFinite(port) && port > 0) {
       this.transporter = nodemailer.createTransport({
