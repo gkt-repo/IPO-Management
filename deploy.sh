@@ -54,6 +54,31 @@ success "PostgreSQL is healthy."
 log "Waiting for IPO App container to initialize..."
 sleep 5
 
+WEB_ROOT="${WEB_ROOT:-/var/www/ipo-web}"
+if [ "${SKIP_WEB:-false}" != "true" ] && [ -d "$SCRIPT_DIR/web" ]; then
+  if [ ! -d "$WEB_ROOT" ]; then
+    warn "Skipping web deploy: $WEB_ROOT does not exist (set WEB_ROOT=... or check Nginx root)."
+  elif ! command -v npm >/dev/null 2>&1; then
+    warn "Skipping web deploy: npm is not installed."
+  else
+    log "Building React web frontend..."
+    (cd "$SCRIPT_DIR/web" && npm ci && npm run build)
+    log "Syncing web/dist to $WEB_ROOT..."
+    if [ -w "$WEB_ROOT" ]; then
+      SUDO_CMD=""
+    else
+      SUDO_CMD="sudo"
+    fi
+    if command -v rsync >/dev/null 2>&1; then
+      $SUDO_CMD rsync -a --delete "$SCRIPT_DIR/web/dist/" "$WEB_ROOT/"
+    else
+      $SUDO_CMD find "$WEB_ROOT" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+      $SUDO_CMD cp -r "$SCRIPT_DIR/web/dist/." "$WEB_ROOT/"
+    fi
+    success "Web frontend deployed to $WEB_ROOT."
+  fi
+fi
+
 log "Verifying running containers..."
 docker compose ps
 
@@ -62,3 +87,4 @@ echo ""
 echo "PEEK Microservice: running on internal ipo_network (isolated)"
 echo "IPO Backend API: http://127.0.0.1:${PORT:-5000}"
 echo "Swagger Docs: http://127.0.0.1:${PORT:-5000}/api/docs"
+echo "Web Frontend Root: $WEB_ROOT"
