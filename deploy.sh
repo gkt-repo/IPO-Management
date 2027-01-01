@@ -58,11 +58,16 @@ WEB_ROOT="${WEB_ROOT:-/var/www/ipo-web}"
 if [ "${SKIP_WEB:-false}" != "true" ] && [ -d "$SCRIPT_DIR/web" ]; then
   if [ ! -d "$WEB_ROOT" ]; then
     warn "Skipping web deploy: $WEB_ROOT does not exist (set WEB_ROOT=... or check Nginx root)."
-  elif ! command -v npm >/dev/null 2>&1; then
-    warn "Skipping web deploy: npm is not installed."
   else
     log "Building React web frontend..."
-    (cd "$SCRIPT_DIR/web" && npm ci && npm run build)
+    if command -v npm >/dev/null 2>&1; then
+      (cd "$SCRIPT_DIR/web" && npm ci && npm run build)
+    else
+      log "Host npm not found; building with node:20-alpine Docker container..."
+      docker run --rm -u "$(id -u):$(id -g)" -e npm_config_cache=/tmp/.npm \
+        -v "$SCRIPT_DIR/web":/app -w /app node:20-alpine \
+        sh -c "npm ci && npm run build"
+    fi
     log "Syncing web/dist to $WEB_ROOT..."
     if [ -w "$WEB_ROOT" ]; then
       SUDO_CMD=""
