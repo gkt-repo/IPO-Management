@@ -942,7 +942,13 @@ class _IpoDetailScreenState extends ConsumerState<IpoDetailScreen> {
     final trailingOtherRows = otherRows.where((c) => c.key != 'QIB').toList();
     final total = sub.effectiveTotalTimes;
     final timestamp = sub.updatedAt ?? sub.checkedAt;
-    final sourceLabel = sub.source == 'NSE' ? 'NSE (BSE+NSE)' : 'Groww';
+    final sourceLabel = switch (sub.source.toUpperCase()) {
+      'NSE' => 'NSE (BSE+NSE)',
+      'IPOGURU' => 'IPO Guru',
+      'IPOS_MARKETS' => 'ipos.markets',
+      'GROWW' => 'Groww',
+      _ => sub.source,
+    };
 
     return Card(
       margin: const EdgeInsets.only(top: 14),

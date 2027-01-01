@@ -17,15 +17,79 @@ export interface SubscriptionCategory {
   times: number;
   sharesOffered?: number;
   sharesBid?: number;
+  applications?: number;
 }
 
 export interface SubscriptionSnapshot {
-  source: 'NSE' | 'GROWW';
+  source: 'NSE' | 'IPOGURU' | 'IPOS_MARKETS' | 'GROWW';
   totalTimes: number | null;
   categories: SubscriptionCategory[];
   updatedAt: string | null;
   checkedAt: string;
   final?: boolean;
+}
+
+export interface IposMarketsCategoryDemand {
+  offered?: number;
+  bid?: number;
+  times?: number;
+  applications?: number;
+}
+
+export interface IposMarketsDemand {
+  source: 'IPOS_MARKETS';
+  symbol?: string;
+  asOf: string | null;
+  final?: boolean;
+  basis?: string;
+  totalOffered?: number;
+  totalBid?: number;
+  totalTimes?: number;
+  totalApplications?: number;
+  categories: Partial<Record<'QIB' | 'NII' | 'RETAIL', IposMarketsCategoryDemand>>;
+  subscription?: SubscriptionSnapshot;
+}
+
+export interface IpoGuruSubscriptionItem {
+  slug?: string;
+  name: string;
+  displayName?: string;
+  symbol?: string;
+  board: 'MAINBOARD' | 'SME';
+  status?: string;
+  openDate?: Date;
+  closeDate?: Date;
+  subscription: SubscriptionSnapshot;
+}
+
+export const SUBSCRIPTION_FALLBACK_STALE_MS = 2 * 3_600_000;
+
+function subscriptionSourceRank(source: string): number {
+  if (source === 'NSE') return 4;
+  if (source === 'IPOGURU') return 3;
+  if (source === 'IPOS_MARKETS') return 2;
+  return 1;
+}
+
+/**
+ * Only replace a higher-priority subscription source (NSE > IPOGURU > IPOS_MARKETS > GROWW)
+ * when it lacks a timestamp or the candidate is meaningfully newer (2+ hours),
+ * preventing delayed fallbacks or brief timeouts from overwriting fresher data.
+ */
+export function canReplaceSubscription(
+  prev: { source: string; updatedAt?: string | null } | undefined,
+  candidate: { source: string; updatedAt?: string | null },
+  staleMs = SUBSCRIPTION_FALLBACK_STALE_MS,
+): boolean {
+  if (!prev) return true;
+  if (subscriptionSourceRank(candidate.source) >= subscriptionSourceRank(prev.source)) {
+    return true;
+  }
+  if (!prev.updatedAt) return true;
+  if (!candidate.updatedAt) return false;
+  const prevMs = Date.parse(prev.updatedAt);
+  const candMs = Date.parse(candidate.updatedAt);
+  return Number.isFinite(candMs) && Number.isFinite(prevMs) && candMs - prevMs >= staleMs;
 }
 
 export type FinancialMetricKey = 'revenue' | 'profit' | 'totalAssets';
@@ -343,6 +407,234 @@ export function parseGrowwSubscription(data: any, now = new Date()): Subscriptio
     updatedAt: parseIstTimestamp(data?.subscriptionUpdatedAt),
     checkedAt: now.toISOString(),
   };
+}
+
+export function parseIpoGuruSubscriptionList(
+  payload: unknown,
+  boardFallback: 'MAINBOARD' | 'SME',
+  now = new Date(),
+): IpoGuruSubscriptionItem[] {
+  const data = (payload as any)?.data;
+  if (!Array.isArray(data)) {
+    throw new Error('IPO Guru v3 response missing data array');
+  }
+
+  const metaUpdatedAt = parseIstTimestamp((payload as any)?.meta?.data_updated_at);
+  const items: IpoGuruSubscriptionItem[] = [];
+
+  for (const row of data) {
+    if (!row || typeof row !== 'object') continue;
+    const rawName = typeof row.name === 'string' && row.name.trim()
+      ? row.name.trim()
+      : (typeof row.display_name === 'string' ? row.display_name.trim() : '');
+    if (!rawName) continue;
+
+    const categories: SubscriptionCategory[] = [];
+    const qib = nonNegative(row.qib_times);
+    const nii = nonNegative(row.nii_times);
+    const retail = nonNegative(row.retail_times);
+    const total = nonNegative(row.total_times);
+
+    if (qib !== undefined) categories.push({ key: 'QIB', label: 'QIB', times: qib });
+    if (nii !== undefined) categories.push({ key: 'NII', label: 'NII', times: nii });
+    if (retail !== undefined) categories.push({ key: 'RETAIL', label: 'Retail', times: retail });
+    if (total !== undefined) categories.push({ key: 'TOTAL', label: 'Total', times: total });
+
+    sortSubscriptionCategories(categories);
+    if (!categories.length || !categories.some((c) => c.times > 0)) {
+      continue;
+    }
+
+    const rawBoard = typeof row.board === 'string' ? row.board.trim().toLowerCase() : '';
+    const board: 'MAINBOARD' | 'SME' =
+      rawBoard === 'sme' ? 'SME' : rawBoard === 'mainboard' ? 'MAINBOARD' : boardFallback;
+
+    items.push({
+      slug: typeof row.slug === 'string' && row.slug.trim() ? row.slug.trim().toLowerCase() : undefined,
+      name: rawName,
+      displayName: typeof row.display_name === 'string' && row.display_name.trim()
+        ? row.display_name.trim()
+        : undefined,
+      symbol: typeof row.nse_symbol === 'string' && row.nse_symbol.trim()
+        ? row.nse_symbol.trim().toUpperCase()
+        : undefined,
+      board,
+      status: typeof row.status === 'string' && row.status.trim() ? row.status.trim().toLowerCase() : undefined,
+      openDate: calendarDate(row.open_date),
+      closeDate: calendarDate(row.close_date),
+      subscription: {
+        source: 'IPOGURU',
+        totalTimes: total ?? null,
+        categories,
+        updatedAt: parseIstTimestamp(row.updated_at) ?? metaUpdatedAt,
+        checkedAt: now.toISOString(),
+      },
+    });
+  }
+
+  return items;
+}
+
+function parseIposMarketsDemandRow(row: any): IposMarketsCategoryDemand | undefined {
+  if (!row || typeof row !== 'object') return undefined;
+  const offered = nonNegative(row.offered);
+  const bid = nonNegative(row.bid);
+  const times = nonNegative(row.times);
+  const applications = nonNegative(row.applications);
+  if (offered === undefined && bid === undefined && times === undefined && applications === undefined) {
+    return undefined;
+  }
+  return {
+    ...(offered !== undefined ? { offered } : {}),
+    ...(bid !== undefined ? { bid } : {}),
+    ...(times !== undefined ? { times } : {}),
+    ...(applications !== undefined ? { applications } : {}),
+  };
+}
+
+/**
+ * Parses a single-issue payload from https://ipos.markets/api/v1/subscription/{SYMBOL}.json.
+ * Note: ipos.markets SME payloads omit category `times` (null) while still supplying
+ * live `bid` shares, `applications`, and `total_times` — so we omit null-times rows from
+ * `subscription.categories` to avoid displaying misleading `0.00x` values while preserving
+ * all raw demand/applications metadata for ML and category enrichment.
+ */
+export function parseIposMarketsSubscription(
+  payload: unknown,
+  now = new Date(),
+): IposMarketsDemand | undefined {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return undefined;
+  const obj = payload as any;
+  const rawCats = obj.categories && typeof obj.categories === 'object' ? obj.categories : {};
+
+  const qib = parseIposMarketsDemandRow(rawCats.QIB);
+  const nii = parseIposMarketsDemandRow(rawCats.NII ?? rawCats.HNI);
+  const retail = parseIposMarketsDemandRow(rawCats.RII ?? rawCats.RETAIL);
+
+  const totalOffered = nonNegative(obj.total_offered);
+  const totalBid = nonNegative(obj.total_bid);
+  const totalTimes = nonNegative(obj.total_times);
+
+  const appCounts = [qib?.applications, nii?.applications, retail?.applications].filter(
+    (v): v is number => typeof v === 'number' && Number.isFinite(v),
+  );
+  const totalApplications = nonNegative(obj.total_applications) ?? (
+    appCounts.length ? appCounts.reduce((sum, n) => sum + n, 0) : undefined
+  );
+
+  const hasAnySignal =
+    totalTimes !== undefined ||
+    totalBid !== undefined ||
+    totalOffered !== undefined ||
+    totalApplications !== undefined ||
+    !!qib || !!nii || !!retail;
+  if (!hasAnySignal) return undefined;
+
+  const categories: SubscriptionCategory[] = [];
+  if (qib?.times !== undefined) {
+    categories.push({
+      key: 'QIB',
+      label: 'QIB',
+      times: qib.times,
+      ...(qib.offered !== undefined ? { sharesOffered: qib.offered } : {}),
+      ...(qib.bid !== undefined ? { sharesBid: qib.bid } : {}),
+      ...(qib.applications !== undefined ? { applications: qib.applications } : {}),
+    });
+  }
+  if (nii?.times !== undefined) {
+    categories.push({
+      key: 'NII',
+      label: 'NII',
+      times: nii.times,
+      ...(nii.offered !== undefined ? { sharesOffered: nii.offered } : {}),
+      ...(nii.bid !== undefined ? { sharesBid: nii.bid } : {}),
+      ...(nii.applications !== undefined ? { applications: nii.applications } : {}),
+    });
+  }
+  if (retail?.times !== undefined) {
+    categories.push({
+      key: 'RETAIL',
+      label: 'Retail',
+      times: retail.times,
+      ...(retail.offered !== undefined ? { sharesOffered: retail.offered } : {}),
+      ...(retail.bid !== undefined ? { sharesBid: retail.bid } : {}),
+      ...(retail.applications !== undefined ? { applications: retail.applications } : {}),
+    });
+  }
+  if (totalTimes !== undefined) {
+    categories.push({
+      key: 'TOTAL',
+      label: 'Total',
+      times: totalTimes,
+      ...(totalOffered !== undefined ? { sharesOffered: totalOffered } : {}),
+      ...(totalBid !== undefined ? { sharesBid: totalBid } : {}),
+      ...(totalApplications !== undefined ? { applications: totalApplications } : {}),
+    });
+  }
+
+  sortSubscriptionCategories(categories);
+  const asOf = parseIstTimestamp(obj.as_of);
+  const subscription: SubscriptionSnapshot | undefined =
+    categories.length && categories.some((c) => c.times > 0)
+      ? {
+          source: 'IPOS_MARKETS',
+          totalTimes: totalTimes ?? null,
+          categories,
+          updatedAt: asOf,
+          checkedAt: now.toISOString(),
+        }
+      : undefined;
+
+  return {
+    source: 'IPOS_MARKETS',
+    symbol: typeof obj.symbol === 'string' && obj.symbol.trim() ? obj.symbol.trim().toUpperCase() : undefined,
+    asOf,
+    ...(typeof obj.final === 'boolean' ? { final: obj.final } : {}),
+    ...(typeof obj.basis === 'string' ? { basis: obj.basis } : {}),
+    ...(totalOffered !== undefined ? { totalOffered } : {}),
+    ...(totalBid !== undefined ? { totalBid } : {}),
+    ...(totalTimes !== undefined ? { totalTimes } : {}),
+    ...(totalApplications !== undefined ? { totalApplications } : {}),
+    categories: {
+      ...(qib ? { QIB: qib } : {}),
+      ...(nii ? { NII: nii } : {}),
+      ...(retail ? { RETAIL: retail } : {}),
+    },
+    ...(subscription ? { subscription } : {}),
+  };
+}
+
+/**
+ * Attaches missing sharesOffered / sharesBid / applications counts from ipos.markets
+ * onto an existing snapshot (e.g. NSE or IPOGURU) without altering its `source` or `times`.
+ */
+export function mergeSubscriptionDemand(
+  snapshot: SubscriptionSnapshot,
+  demand: IposMarketsDemand | undefined,
+): SubscriptionSnapshot {
+  if (!demand) return snapshot;
+  const enrichedCategories = snapshot.categories.map((cat) => {
+    if (cat.key === 'QIB' || cat.key === 'NII' || cat.key === 'RETAIL') {
+      const extra = demand.categories[cat.key];
+      if (!extra) return cat;
+      return {
+        ...cat,
+        ...(cat.sharesOffered === undefined && extra.offered !== undefined ? { sharesOffered: extra.offered } : {}),
+        ...(cat.sharesBid === undefined && extra.bid !== undefined ? { sharesBid: extra.bid } : {}),
+        ...(cat.applications === undefined && extra.applications !== undefined ? { applications: extra.applications } : {}),
+      };
+    }
+    if (cat.key === 'TOTAL') {
+      return {
+        ...cat,
+        ...(cat.sharesOffered === undefined && demand.totalOffered !== undefined ? { sharesOffered: demand.totalOffered } : {}),
+        ...(cat.sharesBid === undefined && demand.totalBid !== undefined ? { sharesBid: demand.totalBid } : {}),
+        ...(cat.applications === undefined && demand.totalApplications !== undefined ? { applications: demand.totalApplications } : {}),
+      };
+    }
+    return cat;
+  });
+  return { ...snapshot, categories: enrichedCategories };
 }
 
 function finiteNumber(value: unknown): number | undefined {

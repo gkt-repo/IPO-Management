@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { CompanyFinancials, SubscriptionSnapshot } from './catalogue-parser';
+import { canReplaceSubscription, CompanyFinancials, SubscriptionSnapshot } from './catalogue-parser';
 import {
   attachPeerListingMomentum,
   buildFeatureRow,
@@ -17,7 +17,6 @@ import {
   toCsv,
 } from './ml-dataset';
 
-const FALLBACK_STALE_MS = 2 * 3_600_000;
 const DEFAULT_MAX_PRICE_HISTORY_DAYS = 365;
 export const REGIME_SYMBOL_NIFTY50 = '^NSEI';
 export const REGIME_SYMBOL_INDIAVIX = '^INDIAVIX';
@@ -72,11 +71,14 @@ export class IpoArchiveService {
       select: { source: true, sourceUpdatedAt: true, isFinal: true },
     });
 
-    if (existing && existing.source === 'NSE' && snapshot.source !== 'NSE') {
-      if (!existing.sourceUpdatedAt || !sourceUpdatedAt) return false;
-      if (sourceUpdatedAt.getTime() - existing.sourceUpdatedAt.getTime() < FALLBACK_STALE_MS) {
-        return false;
-      }
+    if (
+      existing &&
+      !canReplaceSubscription(
+        { source: existing.source, updatedAt: existing.sourceUpdatedAt?.toISOString() ?? null },
+        { source: snapshot.source, updatedAt: sourceUpdatedAt?.toISOString() ?? null },
+      )
+    ) {
+      return false;
     }
 
     const isFinal = snapshot.final === true;
@@ -512,6 +514,7 @@ export class IpoArchiveService {
               bniiSharesBid: true,
               sniiSharesBid: true,
               retailSharesBid: true,
+              categories: true,
             },
           },
           marketPriceSnapshots: {

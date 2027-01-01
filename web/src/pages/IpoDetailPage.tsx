@@ -814,7 +814,17 @@ function SubscriptionCard({
       ? sub.totalTimes
       : sub.categories.find((c) => c.key.toUpperCase() === 'TOTAL')?.times;
   const timestamp = sub.updatedAt ?? sub.checkedAt;
-  const sourceLabel = sub.source.toUpperCase() === 'NSE' ? 'NSE (BSE+NSE)' : 'Groww';
+  const rawSource = sub.source.toUpperCase();
+  const sourceLabel =
+    rawSource === 'NSE'
+      ? 'NSE (BSE+NSE)'
+      : rawSource === 'IPOGURU'
+        ? 'IPO Guru'
+        : rawSource === 'IPOS_MARKETS'
+          ? 'ipos.markets'
+          : rawSource === 'GROWW'
+            ? 'Groww'
+            : sub.source;
 
   return (
     <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">

@@ -1,4 +1,4 @@
-import { GmpService, istClock, MULTI_HTML_SOURCES, parseIpoGuruResponse } from './gmp.service';
+import { GmpService, istClock, MULTI_HTML_SOURCES } from './gmp.service';
 
 const IPO360_FIXTURE = `
   <table>
@@ -65,50 +65,6 @@ describe('GmpService helpers', () => {
       hour: 0,
     });
   });
-
-  it('parses IPO Guru JSON payload with string and numeric fields', () => {
-    const items = parseIpoGuruResponse({
-      success: true,
-      data: [
-        {
-          slug: 'example-industries-ipo',
-          name: 'Example Industries Ltd',
-          gmp: {
-            price: '35',
-            percentage: '29.17%',
-            estimated_listing_price: 155,
-          },
-        },
-        {
-          name: 'Negative GMP Co',
-          gmp: {
-            price: '-10',
-            percentage: '-4.5%',
-            estimated_listing_price: '210',
-          },
-        },
-      ],
-    });
-
-    expect(items).toEqual([
-      {
-        slug: 'example-industries-ipo',
-        name: 'Example Industries Ltd',
-        gmpPrice: 35,
-        gmpPercent: 29.17,
-        gmpEstListingPrice: 155,
-        source: 'IPOGURU',
-      },
-      {
-        slug: undefined,
-        name: 'Negative GMP Co',
-        gmpPrice: -10,
-        gmpPercent: -4.5,
-        gmpEstListingPrice: 210,
-        source: 'IPOGURU',
-      },
-    ]);
-  });
 });
 
 describe('GmpService multi-source aggregator', () => {
@@ -120,7 +76,6 @@ describe('GmpService multi-source aggregator', () => {
       ...originalEnv,
       GMP_MULTI_SOURCE_ENABLED: 'true',
       GMP_INTERVAL_MINUTES: '55',
-      IPOGURU_API_KEY: '',
     };
     fetchSpy = jest.spyOn(global, 'fetch');
   });
@@ -280,51 +235,20 @@ describe('GmpService multi-source aggregator', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('merges IPO Guru quotes when API key is configured and quota allows', async () => {
-    process.env.IPOGURU_API_KEY = 'guru-key';
-    const prisma = makePrisma({}, [
-      {
-        id: 'ipo-1',
-        name: 'Example Industries Limited',
-        slug: 'example-industries-limited',
-        symbol: 'EXAMPLEIND.NS',
-        issuePrice: 100,
-        priceBand: '₹95 - ₹100',
-        metadata: {},
-      },
-    ]);
-
-    fetchSpy.mockImplementation(async (url: string) => {
-      if (url.includes('ipo360.in')) return { ok: true, status: 200, text: async () => IPO360_FIXTURE };
-      if (url.includes('ipomarket.in')) return { ok: true, status: 200, text: async () => IPOMARKET_FIXTURE };
-      if (url.includes('ipotrack.in')) return { ok: true, status: 200, text: async () => IPOTRACK_FIXTURE };
-      if (url.includes('ipoguru.in')) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            data: [{ name: 'Example Industries Ltd', gmp: { price: 20, percentage: '20%', estimated_listing_price: 120 } }],
-          }),
-        };
-      }
-      throw new Error(`Unexpected URL: ${url}`);
-    });
-
+  it('skips all fetches when multi-source GMP is disabled (v2 IPO Guru GMP is retired)', async () => {
+    process.env.GMP_MULTI_SOURCE_ENABLED = 'false';
+    const prisma = makePrisma();
     const service = new GmpService(prisma as any);
-    const now = new Date('2026-12-23T04:30:00Z'); // 10:00 IST
-    await service.refreshIfDue(now);
+    await service.refreshIfDue(new Date('2026-12-23T04:30:00Z'));
 
-    expect(fetchSpy).toHaveBeenCalledTimes(4);
-    expect(prisma.iPO.update).toHaveBeenCalledWith({
-      where: { id: 'ipo-1' },
-      data: {
-        gmpPrice: 15, // median of [10, 14, 16, 20]
-        gmpPercent: 15,
-        gmpEstListingPrice: 115,
-        gmpUpdatedAt: now,
-        gmpSource: 'IPO360,IPOGURU,IPOMARKET,IPOTRACK',
-      },
-    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(await service.getStatus()).toEqual(
+      expect.objectContaining({
+        enabled: false,
+        source: 'MULTI',
+        dailyLimit: null,
+      }),
+    );
   });
 
   it('reports multi-source status from getStatus()', async () => {
@@ -350,125 +274,5 @@ describe('GmpService multi-source aggregator', () => {
         lastStatus: 'ok',
       }),
     );
-  });
-});
-
-describe('GmpService IPO Guru-only quota & schedule guard', () => {
-  const originalEnv = process.env;
-  let fetchSpy: jest.SpyInstance;
-
-  beforeEach(() => {
-    process.env = {
-      ...originalEnv,
-      GMP_MULTI_SOURCE_ENABLED: 'false',
-      IPOGURU_API_KEY: 'test-key',
-      IPOGURU_DAILY_LIMIT: '10',
-      IPOGURU_MIN_INTERVAL_MINUTES: '55',
-    };
-    fetchSpy = jest.spyOn(global, 'fetch');
-  });
-
-  afterEach(() => {
-    process.env = originalEnv;
-    fetchSpy.mockRestore();
-  });
-
-  it('skips fetch outside 9 AM - 6 PM IST', async () => {
-    const prisma = makePrisma();
-    const service = new GmpService(prisma as any);
-    await service.refreshIfDue(new Date('2026-12-21T22:00:00Z'));
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(prisma.gmpSyncState.upsert).not.toHaveBeenCalled();
-  });
-
-  it('skips fetch when daily quota is exhausted', async () => {
-    const prisma = makePrisma({
-      ipoguru: {
-        id: 'ipoguru',
-        dayKey: '2026-12-21',
-        requestsUsed: 10,
-        lastFetchedAt: new Date('2026-12-21T03:00:00Z'),
-        lastStatus: 'ok',
-      },
-    });
-    const service = new GmpService(prisma as any);
-    await service.refreshIfDue(new Date('2026-12-21T05:00:00Z'));
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it('skips fetch when min interval has not elapsed', async () => {
-    const prisma = makePrisma({
-      ipoguru: {
-        id: 'ipoguru',
-        dayKey: '2026-12-21',
-        requestsUsed: 2,
-        lastFetchedAt: new Date('2026-12-21T04:30:00Z'),
-        lastStatus: 'ok',
-      },
-    });
-    const service = new GmpService(prisma as any);
-    await service.refreshIfDue(new Date('2026-12-21T05:00:00Z'));
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it('reserves quota, fetches, and updates matching IPO rows', async () => {
-    const prisma = makePrisma({}, [
-      { id: 'ipo-1', name: 'Example Industries Limited', slug: 'example-industries-limited' },
-    ]);
-    fetchSpy.mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        success: true,
-        data: [
-          {
-            slug: 'example-industries-ipo',
-            name: 'Example Industries Ltd',
-            gmp: { price: '35', percentage: '29.17%', estimated_listing_price: 155 },
-          },
-        ],
-      }),
-    } as any);
-
-    const service = new GmpService(prisma as any);
-    const now = new Date('2026-12-21T04:30:00Z'); // 10:00 IST
-    await service.refreshIfDue(now);
-
-    expect(prisma.gmpSyncState.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        update: expect.objectContaining({ dayKey: '2026-12-21', requestsUsed: 1 }),
-      }),
-    );
-    expect(fetchSpy).toHaveBeenCalledWith(
-      'https://www.ipoguru.in/api/v2/gmp?status=open',
-      expect.objectContaining({ headers: expect.objectContaining({ 'X-API-KEY': 'test-key' }) }),
-    );
-    expect(prisma.iPO.update).toHaveBeenCalledWith({
-      where: { id: 'ipo-1' },
-      data: {
-        gmpPrice: 35,
-        gmpPercent: 29.17,
-        gmpEstListingPrice: 155,
-        gmpUpdatedAt: now,
-        gmpSource: 'IPOGURU',
-      },
-    });
-    expect(prisma.gmpSyncState.update).toHaveBeenCalledWith({
-      where: { id: 'ipoguru' },
-      data: { lastStatus: 'ok', lastError: null },
-    });
-  });
-
-  it('pauses on HTTP 429 until next IST day', async () => {
-    const prisma = makePrisma();
-    fetchSpy.mockResolvedValue({ ok: false, status: 429 } as any);
-
-    const service = new GmpService(prisma as any);
-    await service.refreshIfDue(new Date('2026-12-21T04:30:00Z'));
-
-    expect(prisma.gmpSyncState.update).toHaveBeenCalledWith({
-      where: { id: 'ipoguru' },
-      data: { lastStatus: 'rate_limited', lastError: 'HTTP 429 rate limited by IPO Guru' },
-    });
   });
 });

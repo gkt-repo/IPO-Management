@@ -5,12 +5,11 @@ import {
   GmpItem,
   GmpSourceId,
   parseIpo360,
-  parseIpoGuruResponse,
   parseIpoMarket,
   parseIpoTrack,
 } from './gmp-parser';
 
-export { GmpItem, parseIpoGuruResponse } from './gmp-parser';
+export { GmpItem } from './gmp-parser';
 
 const CHECK_INTERVAL_MS = 15 * 60_000;
 const STALE_BOOTSTRAP_MS = 24 * 3_600_000;
@@ -19,11 +18,6 @@ const FETCH_TIMEOUT_MS = 12_000;
 const MAX_RESPONSE_CHARS = 2_000_000;
 
 const STATE_ID_MULTI = 'multi';
-const STATE_ID_IPOGURU = 'ipoguru';
-
-const IPOGURU_URL = 'https://www.ipoguru.in/api/v2/gmp?status=open';
-const IPOGURU_START_HOUR_IST = 9;
-const IPOGURU_END_HOUR_IST = 18; // Inclusive: 9..18 => 10 hourly slots
 
 const MULTI_START_HOUR_IST = 8;
 const MULTI_END_HOUR_IST = 22; // Inclusive: 8..22 IST
@@ -32,7 +26,7 @@ const BROWSER_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 interface HtmlSourceConfig {
-  id: Exclude<GmpSourceId, 'IPOGURU'>;
+  id: GmpSourceId;
   url: string;
   parse: (html: string) => GmpItem[];
 }
@@ -85,21 +79,6 @@ export class GmpService implements OnModuleDestroy {
     return minutes * 60_000;
   }
 
-  private get apiKey(): string {
-    return (process.env.IPOGURU_API_KEY || '').trim();
-  }
-
-  private get dailyLimit(): number {
-    const parsed = Number(process.env.IPOGURU_DAILY_LIMIT);
-    return Number.isInteger(parsed) && parsed > 0 ? parsed : 10;
-  }
-
-  private get ipoGuruMinIntervalMs(): number {
-    const parsed = Number(process.env.IPOGURU_MIN_INTERVAL_MINUTES);
-    const minutes = Number.isFinite(parsed) && parsed > 0 ? parsed : 55;
-    return minutes * 60_000;
-  }
-
   start() {
     this.timer ??= setInterval(() => {
       void this.refreshIfDue();
@@ -113,23 +92,22 @@ export class GmpService implements OnModuleDestroy {
   }
 
   async getStatus() {
-    const stateId = this.multiSourceEnabled ? STATE_ID_MULTI : STATE_ID_IPOGURU;
-    const state = await this.prisma.gmpSyncState.findUnique({ where: { id: stateId } });
+    const state = await this.prisma.gmpSyncState.findUnique({ where: { id: STATE_ID_MULTI } });
     const { dayKey } = istClock(new Date());
     const requestsUsedToday = state && state.dayKey === dayKey ? state.requestsUsed : 0;
 
     return {
-      enabled: this.multiSourceEnabled || !!this.apiKey,
-      source: this.multiSourceEnabled ? 'MULTI' : 'IPOGURU',
+      enabled: this.multiSourceEnabled,
+      source: 'MULTI',
       sources: this.lastSourceStatuses,
       dayKey,
       requestsUsedToday,
-      dailyLimit: this.multiSourceEnabled ? null : this.dailyLimit,
+      dailyLimit: null,
       lastFetchedAt: state?.lastFetchedAt?.toISOString() ?? null,
       lastStatus: state?.lastStatus ?? null,
       lastError: state?.lastError ?? null,
       isRefreshing: !!this.inFlight,
-      windowIst: this.multiSourceEnabled ? '08:00-22:59 (hourly)' : '09:00-18:59 (hourly)',
+      windowIst: '08:00-22:59 (hourly)',
     };
   }
 
@@ -146,11 +124,8 @@ export class GmpService implements OnModuleDestroy {
   }
 
   private async runIfDue(now: Date): Promise<void> {
-    if (this.multiSourceEnabled) {
-      await this.runMultiSourceIfDue(now);
-      return;
-    }
-    await this.runIpoGuruOnlyIfDue(now);
+    if (!this.multiSourceEnabled) return;
+    await this.runMultiSourceIfDue(now);
   }
 
   private async runMultiSourceIfDue(now: Date): Promise<void> {
@@ -188,14 +163,9 @@ export class GmpService implements OnModuleDestroy {
       },
     });
 
-    const tasks: Promise<SourceFetchResult>[] = MULTI_HTML_SOURCES.map((source) =>
-      this.fetchHtmlSource(source),
+    const results = await Promise.all(
+      MULTI_HTML_SOURCES.map((source) => this.fetchHtmlSource(source)),
     );
-    if (await this.canFetchIpoGuru(now)) {
-      tasks.push(this.fetchIpoGuruWithQuota(now));
-    }
-
-    const results = await Promise.all(tasks);
     this.lastSourceStatuses = results.map((r) => ({
       id: r.id,
       lastStatus: r.status,
@@ -242,118 +212,6 @@ export class GmpService implements OnModuleDestroy {
         data: { lastStatus: 'error', lastError: String(err?.message ?? 'Unknown error').slice(0, 300) },
       });
       this.logger.warn(`GMP DB update failed: ${err?.message}`);
-    }
-  }
-
-  private async runIpoGuruOnlyIfDue(now: Date): Promise<void> {
-    if (!(await this.canFetchIpoGuru(now))) return;
-
-    const result = await this.fetchIpoGuruWithQuota(now);
-    this.lastSourceStatuses = [
-      {
-        id: 'IPOGURU',
-        lastStatus: result.status,
-        count: result.items.length,
-        error: result.error ?? null,
-      },
-    ];
-
-    if (!result.ok) return;
-
-    try {
-      const updated = await this.applyGmpUpdates(result.items, now);
-      this.logger.log(`GMP refreshed from IPO Guru: ${updated}/${result.items.length} matched`);
-    } catch (err: any) {
-      await this.prisma.gmpSyncState.update({
-        where: { id: STATE_ID_IPOGURU },
-        data: { lastStatus: 'error', lastError: String(err?.message ?? 'Unknown error').slice(0, 300) },
-      });
-      this.logger.warn(`IPO Guru GMP update failed: ${err?.message}`);
-    }
-  }
-
-  private async canFetchIpoGuru(now: Date): Promise<boolean> {
-    if (!this.apiKey) return false;
-    const { dayKey, hour } = istClock(now);
-    if (hour < IPOGURU_START_HOUR_IST || hour > IPOGURU_END_HOUR_IST) {
-      return false;
-    }
-
-    const existing = await this.prisma.gmpSyncState.findUnique({ where: { id: STATE_ID_IPOGURU } });
-    const isSameDay = existing?.dayKey === dayKey;
-    const usedToday = isSameDay ? existing.requestsUsed : 0;
-
-    if (usedToday >= this.dailyLimit) return false;
-    if (isSameDay && existing?.lastStatus === 'rate_limited') return false;
-    if (existing?.lastFetchedAt && now.getTime() - existing.lastFetchedAt.getTime() < this.ipoGuruMinIntervalMs) {
-      return false;
-    }
-    return true;
-  }
-
-  private async fetchIpoGuruWithQuota(now: Date): Promise<SourceFetchResult> {
-    const { dayKey } = istClock(now);
-    const existing = await this.prisma.gmpSyncState.findUnique({ where: { id: STATE_ID_IPOGURU } });
-    const isSameDay = existing?.dayKey === dayKey;
-    const usedToday = isSameDay ? existing.requestsUsed : 0;
-
-    // Reserve quota in DB BEFORE calling the API so restarts/errors cannot retry-loop.
-    await this.prisma.gmpSyncState.upsert({
-      where: { id: STATE_ID_IPOGURU },
-      create: {
-        id: STATE_ID_IPOGURU,
-        dayKey,
-        requestsUsed: 1,
-        lastFetchedAt: now,
-        lastStatus: 'in_progress',
-        lastError: null,
-      },
-      update: {
-        dayKey,
-        requestsUsed: usedToday + 1,
-        lastFetchedAt: now,
-        lastStatus: 'in_progress',
-        lastError: null,
-      },
-    });
-
-    try {
-      const response = await fetch(IPOGURU_URL, {
-        headers: {
-          'X-API-KEY': this.apiKey,
-          Accept: 'application/json',
-        },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      });
-
-      if (response.status === 429) {
-        const msg = 'HTTP 429 rate limited by IPO Guru';
-        await this.prisma.gmpSyncState.update({
-          where: { id: STATE_ID_IPOGURU },
-          data: { lastStatus: 'rate_limited', lastError: msg },
-        });
-        this.logger.warn('IPO Guru returned 429; pausing IPO Guru GMP sync until next IST day');
-        return { id: 'IPOGURU', ok: false, items: [], status: 'rate_limited', error: msg };
-      }
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-
-      const items = parseIpoGuruResponse(await response.json());
-      await this.prisma.gmpSyncState.update({
-        where: { id: STATE_ID_IPOGURU },
-        data: { lastStatus: 'ok', lastError: null },
-      });
-      return { id: 'IPOGURU', ok: true, items, status: 'ok' };
-    } catch (err: any) {
-      const msg = String(err?.message ?? 'Unknown error').slice(0, 300);
-      await this.prisma.gmpSyncState.update({
-        where: { id: STATE_ID_IPOGURU },
-        data: { lastStatus: 'error', lastError: msg },
-      });
-      this.logger.warn(`IPO Guru GMP fetch failed: ${msg}`);
-      return { id: 'IPOGURU', ok: false, items: [], status: 'error', error: msg };
     }
   }
 

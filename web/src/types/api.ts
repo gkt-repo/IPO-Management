@@ -53,6 +53,7 @@ export interface SubscriptionCategory {
   times: number;
   sharesOffered?: number | null;
   sharesBid?: number | null;
+  applications?: number | null;
 }
 
 export interface IpoSubscription {

@@ -250,6 +250,129 @@ describe('IpoArchiveService', () => {
     );
   });
 
+  it('protects a same-day IPOGURU snapshot from a slightly newer Groww fallback, allowing 2h+ newer', async () => {
+    const prisma = makePrisma();
+    prisma.ipoSubscriptionSnapshot.findUnique.mockResolvedValue({
+      source: 'IPOGURU',
+      sourceUpdatedAt: new Date('2026-10-28T09:30:00Z'),
+      isFinal: false,
+    });
+    const service = new IpoArchiveService(prisma as any);
+
+    const staleSaved = await service.recordSubscriptionSnapshot(
+      'ipo-1',
+      {
+        source: 'GROWW',
+        totalTimes: 4,
+        updatedAt: '2026-10-28T10:00:00Z',
+        checkedAt: '2026-10-28T10:05:00Z',
+        categories: [{ key: 'TOTAL', label: 'Total', times: 4 }],
+      },
+      { openDate: new Date('2026-10-27T00:00:00Z'), closeDate: new Date('2026-10-29T00:00:00Z') },
+    );
+    expect(staleSaved).toBe(false);
+    expect(prisma.ipoSubscriptionSnapshot.upsert).not.toHaveBeenCalled();
+
+    const newerSaved = await service.recordSubscriptionSnapshot(
+      'ipo-1',
+      {
+        source: 'GROWW',
+        totalTimes: 6.2,
+        updatedAt: '2026-10-28T12:00:00Z',
+        checkedAt: '2026-10-28T12:05:00Z',
+        categories: [{ key: 'TOTAL', label: 'Total', times: 6.2 }],
+      },
+      { openDate: new Date('2026-10-27T00:00:00Z'), closeDate: new Date('2026-10-29T00:00:00Z') },
+    );
+    expect(newerSaved).toBe(true);
+    expect(prisma.ipoSubscriptionSnapshot.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: expect.objectContaining({ source: 'GROWW', totalTimes: 6.2, biddingDay: 2 }),
+      }),
+    );
+  });
+
+  it('exports closing-day 3pm snapshot and application counts in ML feature rows', () => {
+    const row = buildFeatureRow(
+      {
+        id: 'ipo-ml',
+        externalId: null,
+        name: 'Conceptia Technologies Limited',
+        slug: 'conceptia-technologies-limited',
+        symbol: 'CONCEPTIA.NS',
+        issueType: 'SME',
+        registrar: 'KFINTECH',
+        openDate: new Date('2026-12-28T00:00:00Z'),
+        closeDate: new Date('2026-12-30T00:00:00Z'),
+        allotmentDate: new Date('2026-12-31T00:00:00Z'),
+        listingDate: new Date('2027-01-04T00:00:00Z'),
+        priceBand: '₹77 - ₹81',
+        issuePrice: 81,
+        lotSize: 1600,
+        issueSize: 210700000,
+        listingPrice: 120,
+        currentPrice: 125,
+        metadata: {
+          subscriptionAt3pm: {
+            source: 'IPOGURU',
+            totalTimes: 412.5,
+            capturedAt: '2026-12-30T09:30:00.000Z',
+            categories: [
+              { key: 'QIB', label: 'QIB', times: 110.2 },
+              { key: 'NII', label: 'NII', times: 680.4 },
+              { key: 'RETAIL', label: 'Retail', times: 520.0 },
+              { key: 'TOTAL', label: 'Total', times: 412.5 },
+            ],
+          },
+          subscriptionDemand: {
+            totalApplications: 364475,
+            categories: {
+              QIB: { applications: 99 },
+              NII: { applications: 72183 },
+              RETAIL: { applications: 292193 },
+            },
+          },
+        },
+      },
+      [
+        {
+          snapshotDate: new Date('2026-12-30T00:00:00Z'),
+          biddingDay: 3,
+          source: 'IPOGURU',
+          isFinal: true,
+          totalTimes: 1038.17,
+          qibTimes: 239.27,
+          niiTimes: 1997,
+          bniiTimes: null,
+          sniiTimes: null,
+          retailTimes: 1078.2,
+          employeeTimes: null,
+          shareholderTimes: null,
+          totalSharesOffered: 1865600,
+          totalSharesBid: 1800739200,
+          categories: [
+            { key: 'QIB', label: 'QIB', times: 239.27, applications: 99 },
+            { key: 'TOTAL', label: 'Total', times: 1038.17, applications: 364475 },
+          ],
+        },
+      ],
+      [],
+      [],
+    );
+
+    expect(FEATURE_COLUMNS.every((col) => col in row)).toBe(true);
+    expect(row.subClose3pmCapturedAt).toBe('2026-12-30T09:30:00.000Z');
+    expect(row.subClose3pmSource).toBe('IPOGURU');
+    expect(row.subClose3pmTotal).toBe(412.5);
+    expect(row.subClose3pmQib).toBe(110.2);
+    expect(row.subClose3pmNii).toBe(680.4);
+    expect(row.subClose3pmRetail).toBe(520);
+    expect(row.subFinalQibApps).toBe(99);
+    expect(row.subFinalNiiApps).toBe(72183);
+    expect(row.subFinalRetailApps).toBe(292193);
+    expect(row.subFinalTotalApps).toBe(364475);
+  });
+
   it('bounds market price candle history, dedupes by IST day, and upserts only the latest candle', async () => {
     const prisma = makePrisma();
     const service = new IpoArchiveService(prisma as any);

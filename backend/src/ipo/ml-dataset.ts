@@ -180,6 +180,7 @@ export interface FeatureIpoInput {
   issueSize: number | null;
   listingPrice: number | null;
   currentPrice: number | null;
+  metadata?: unknown;
 }
 
 export interface FeatureSubInput {
@@ -202,6 +203,7 @@ export interface FeatureSubInput {
   bniiSharesBid?: number | null;
   sniiSharesBid?: number | null;
   retailSharesBid?: number | null;
+  categories?: unknown;
 }
 
 export interface RegimePoint {
@@ -277,6 +279,12 @@ export const FEATURE_COLUMNS: readonly string[] = [
   'subDay3Retail',
   'subDay3SurgeRatio',
   'subQibDay3SurgeRatio',
+  'subClose3pmCapturedAt',
+  'subClose3pmSource',
+  'subClose3pmTotal',
+  'subClose3pmQib',
+  'subClose3pmNii',
+  'subClose3pmRetail',
   'subFinalTotal',
   'subFinalQib',
   'subFinalNii',
@@ -292,6 +300,10 @@ export const FEATURE_COLUMNS: readonly string[] = [
   'subFinalBniiSharesBid',
   'subFinalSniiSharesBid',
   'subFinalRetailSharesBid',
+  'subFinalQibApps',
+  'subFinalNiiApps',
+  'subFinalRetailApps',
+  'subFinalTotalApps',
   'subFinalBidValueCr',
   'subQibToRetailRatio',
   'subQibShareOfDemand',
@@ -424,6 +436,37 @@ export function buildFeatureRow(
       ? round2((finalSub.totalSharesBid * issuePrice) / 1e7)
       : null;
 
+  const metaObj = ipo.metadata && typeof ipo.metadata === 'object' && !Array.isArray(ipo.metadata)
+    ? (ipo.metadata as Record<string, any>)
+    : undefined;
+  const sub3pm = metaObj?.subscriptionAt3pm && typeof metaObj.subscriptionAt3pm === 'object'
+    ? (metaObj.subscriptionAt3pm as Record<string, any>)
+    : undefined;
+  const sub3pmCats = Array.isArray(sub3pm?.categories)
+    ? (sub3pm.categories as Array<{ key?: string; times?: unknown }>)
+    : [];
+  const sub3pmCatTimes = (key: string): number | null => {
+    const match = sub3pmCats.find((c) => typeof c?.key === 'string' && c.key.toUpperCase() === key);
+    return finiteOrNull(match?.times);
+  };
+
+  const finalCats = Array.isArray(finalSub?.categories)
+    ? (finalSub.categories as Array<{ key?: string; applications?: unknown }>)
+    : [];
+  const demandMeta = metaObj?.subscriptionDemand && typeof metaObj.subscriptionDemand === 'object'
+    ? (metaObj.subscriptionDemand as Record<string, any>)
+    : undefined;
+  const demandCats = demandMeta?.categories && typeof demandMeta.categories === 'object'
+    ? (demandMeta.categories as Record<string, { applications?: unknown } | undefined>)
+    : {};
+  const catApps = (key: 'QIB' | 'NII' | 'RETAIL' | 'TOTAL'): number | null => {
+    const fromCat = finalCats.find((c) => typeof c?.key === 'string' && c.key.toUpperCase() === key);
+    const fromCatVal = finiteOrNull(fromCat?.applications);
+    if (fromCatVal !== null) return fromCatVal;
+    if (key === 'TOTAL') return finiteOrNull(demandMeta?.totalApplications);
+    return finiteOrNull(demandCats[key]?.applications);
+  };
+
   // Strictly as-of closeDate so apply/no-apply listing-gain models have zero future leakage.
   const niftySeries = regime?.nifty50 ?? [];
   const vixSeries = regime?.indiaVix ?? [];
@@ -490,6 +533,12 @@ export function buildFeatureRow(
     subDay3Retail: d3?.retailTimes ?? null,
     subDay3SurgeRatio: safeRatio(d3?.totalTimes, d2?.totalTimes),
     subQibDay3SurgeRatio: safeRatio(d3?.qibTimes, d2?.qibTimes),
+    subClose3pmCapturedAt: typeof sub3pm?.capturedAt === 'string' ? sub3pm.capturedAt : null,
+    subClose3pmSource: typeof sub3pm?.source === 'string' ? sub3pm.source : null,
+    subClose3pmTotal: finiteOrNull(sub3pm?.totalTimes) ?? sub3pmCatTimes('TOTAL'),
+    subClose3pmQib: sub3pmCatTimes('QIB'),
+    subClose3pmNii: sub3pmCatTimes('NII'),
+    subClose3pmRetail: sub3pmCatTimes('RETAIL'),
     subFinalTotal: finalSub?.totalTimes ?? null,
     subFinalQib: finalSub?.qibTimes ?? null,
     subFinalNii: finalSub?.niiTimes ?? null,
@@ -505,6 +554,10 @@ export function buildFeatureRow(
     subFinalBniiSharesBid: finalSub?.bniiSharesBid ?? null,
     subFinalSniiSharesBid: finalSub?.sniiSharesBid ?? null,
     subFinalRetailSharesBid: finalSub?.retailSharesBid ?? null,
+    subFinalQibApps: catApps('QIB'),
+    subFinalNiiApps: catApps('NII'),
+    subFinalRetailApps: catApps('RETAIL'),
+    subFinalTotalApps: catApps('TOTAL'),
     subFinalBidValueCr,
     subQibToRetailRatio: safeRatio(finalSub?.qibTimes, finalSub?.retailTimes),
     subQibShareOfDemand: safeRatio(finalSub?.qibSharesBid, finalSub?.totalSharesBid),

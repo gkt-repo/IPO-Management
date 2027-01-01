@@ -158,7 +158,7 @@ export function DataToolsPage() {
               Data Sync &amp; Exports
             </h1>
             <p className="text-[12.5px] text-[var(--text-secondary)]">
-              Monitor live NSE / Groww / GMP feeds, sync exchange prices, and export archived ML
+              Monitor live NSE / ipos.markets / IPO Guru / Groww / GMP feeds, sync exchange prices, and export archived ML
               datasets.
             </p>
           </div>
@@ -189,7 +189,7 @@ export function DataToolsPage() {
                   IPO Catalogue Sync
                 </h2>
                 <p className="text-[11.5px] text-[var(--text-secondary)]">
-                  Auto-refreshes every 15 minutes from NSE &amp; Groww
+                  Auto-refreshes every 15 minutes from NSE, ipos.markets, IPO Guru &amp; Groww
                 </p>
               </div>
             </div>

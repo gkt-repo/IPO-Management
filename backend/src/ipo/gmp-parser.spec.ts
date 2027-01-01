@@ -2,7 +2,6 @@ import {
   aggregateGmpUpdates,
   median,
   parseIpo360,
-  parseIpoGuruResponse,
   parseIpoMarket,
   parseIpoTrack,
   parsePercent,
@@ -299,11 +298,7 @@ describe('aggregateGmpUpdates', () => {
       { name: 'Supreet Chemicals', gmpPrice: 12, gmpPercent: 8.45, gmpEstListingPrice: 154, upperPrice: 142, source: 'IPO360' as const },
       { name: 'Supreet Chemicals', gmpPrice: 15, gmpPercent: 10.56, gmpEstListingPrice: 157, upperPrice: 142, source: 'IPOMARKET' as const },
       // DB has no price -> falls back to quoted percent/est
-      ...parseIpoGuruResponse({
-        data: [
-          { name: 'No Price Co', gmp: { price: 10, percentage: '20%', estimated_listing_price: 60 } },
-        ],
-      }),
+      { name: 'No Price Co', gmpPrice: 10, gmpPercent: 20, gmpEstListingPrice: 60, source: 'IPO360' as const },
     ];
 
     expect(aggregateGmpUpdates(items, ipos, now)).toEqual([
@@ -329,7 +324,7 @@ describe('aggregateGmpUpdates', () => {
         gmpPercent: 20,
         gmpEstListingPrice: 60,
         gmpUpdatedAt: now,
-        gmpSource: 'IPOGURU',
+        gmpSource: 'IPO360',
       },
     ]);
   });

@@ -1,6 +1,6 @@
 import { companyKey } from './catalogue-parser';
 
-export type GmpSourceId = 'IPOGURU' | 'IPO360' | 'IPOMARKET' | 'IPOTRACK';
+export type GmpSourceId = 'IPO360' | 'IPOMARKET' | 'IPOTRACK';
 
 export interface GmpItem {
   slug?: string;
@@ -189,27 +189,6 @@ function extractAttr(htmlTagOrFragment: string, attrName: string): string | unde
 function extractSlugFromHref(html: string): string | undefined {
   const match = /href\s*=\s*(?:"|')[^"']*\/ipo\/([a-z0-9-]+)\/?(?:\?[^"']*)?(?:"|')/i.exec(html);
   return match?.[1]?.toLowerCase();
-}
-
-export function parseIpoGuruResponse(payload: unknown): GmpItem[] {
-  const data = (payload as any)?.data;
-  if (!Array.isArray(data)) {
-    throw new Error('IPO Guru response missing data array');
-  }
-  const items: GmpItem[] = [];
-  for (const row of data) {
-    if (!row || typeof row.name !== 'string' || !row.name.trim()) continue;
-    const gmp = row.gmp ?? {};
-    items.push({
-      slug: typeof row.slug === 'string' && row.slug.trim() ? row.slug.trim() : undefined,
-      name: row.name.trim(),
-      gmpPrice: parseFiniteNumber(gmp.price),
-      gmpPercent: parseFiniteNumber(gmp.percentage),
-      gmpEstListingPrice: parseFiniteNumber(gmp.estimated_listing_price),
-      source: 'IPOGURU',
-    });
-  }
-  return items;
 }
 
 export function parseIpo360(html: string): GmpItem[] {

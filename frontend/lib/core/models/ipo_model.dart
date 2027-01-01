@@ -139,6 +139,7 @@ class SubscriptionCategoryModel {
   final double times;
   final double? sharesOffered;
   final double? sharesBid;
+  final int? applications;
 
   SubscriptionCategoryModel({
     required this.key,
@@ -146,6 +147,7 @@ class SubscriptionCategoryModel {
     required this.times,
     this.sharesOffered,
     this.sharesBid,
+    this.applications,
   });
 
   factory SubscriptionCategoryModel.fromJson(Map<String, dynamic> json) {
@@ -155,12 +157,13 @@ class SubscriptionCategoryModel {
       times: (json['times'] as num?)?.toDouble() ?? 0.0,
       sharesOffered: (json['sharesOffered'] as num?)?.toDouble(),
       sharesBid: (json['sharesBid'] as num?)?.toDouble(),
+      applications: (json['applications'] as num?)?.toInt(),
     );
   }
 }
 
 class IpoSubscriptionModel {
-  final String source; // 'NSE' or 'GROWW'
+  final String source; // 'NSE' | 'IPOGURU' | 'IPOS_MARKETS' | 'GROWW'
   final double? totalTimes;
   final List<SubscriptionCategoryModel> categories;
   final DateTime? updatedAt;

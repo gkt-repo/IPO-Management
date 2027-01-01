@@ -129,7 +129,7 @@ model IPO {
   gmpPercent             Float?             // GMP percentage over upper price band e.g. 29.17
   gmpEstListingPrice     Float?             // Estimated listing price based on GMP
   gmpUpdatedAt           DateTime?          // When GMP was last fetched
-  gmpSource              String?            // Source identifier e.g. "IPOGURU"
+  gmpSource              String?            // Source identifier e.g. "IPO360,IPOMARKET,IPOTRACK"
   allotmentDate          DateTime?
   listingDate            DateTime?
   registrar              String             // e.g. "KFINTECH", "MUFG_INTIME", "BIGSHARE", "SKYLINE", etc.
@@ -285,7 +285,7 @@ model IpoSubscriptionSnapshot {
   ipo                 IPO      @relation(fields: [ipoId], references: [id], onDelete: Cascade)
   snapshotDate        DateTime @db.Date // IST calendar day ("YYYY-MM-DD")
   biddingDay          Int?     // 1-based day within [openDate, closeDate]
-  source              String   // "NSE" | "GROWW"
+  source              String   // "NSE" | "IPOGURU" | "IPOS_MARKETS" | "GROWW"
   isFinal             Boolean  @default(false)
 
   totalTimes          Float?

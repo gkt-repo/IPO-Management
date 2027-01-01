@@ -50,6 +50,7 @@ describe('Catalogue synchronization', () => {
   it('uses available sources when another fails', async () => {
     global.fetch = jest.fn(async (url: string) => {
       if (url.includes('nseindia')) throw new Error('timeout');
+      if (url.includes('ipos.markets')) return { ok: false, status: 404, text: async () => '' };
       return { ok: true, text: async () => html };
     }) as any;
     await service.refreshIfDue();
@@ -58,15 +59,16 @@ describe('Catalogue synchronization', () => {
     expect(records.some((r) => r.name === 'Carver Roboweld')).toBe(true);
   });
   it('coalesces concurrent requests and respects refresh interval', async () => {
-    // 4 catalogue feeds + 2 NSE ipo-active-category calls (open BLSPOLY + unfinalized recently-closed ZETWERK)
+    // 4 catalogue feeds + 2 NSE ipo-active-category calls (BLSPOLY + ZETWERK) + 3 ipos.markets calls (BLSPOLY, CARVER, ZETWERK)
     await Promise.all([service.refreshIfDue(), service.refreshIfDue(), service.refreshIfDue()]);
-    expect(global.fetch).toHaveBeenCalledTimes(6);
+    expect(global.fetch).toHaveBeenCalledTimes(9);
     await service.refreshIfDue();
-    expect(global.fetch).toHaveBeenCalledTimes(6);
-    // 16 min later: BLSPOLY is due again; ZETWERK has no snapshot & is finalized-window so backs off 24h.
+    expect(global.fetch).toHaveBeenCalledTimes(9);
+    // 16 min later: BLSPOLY + CARVER are due again; ZETWERK has no snapshot & is finalized-window so backs off 24h.
+    // 4 catalogue feeds + 1 NSE (BLSPOLY) + 2 ipos.markets (BLSPOLY, CARVER) = +7 calls.
     jest.setSystemTime(new Date('2026-10-28T14:16:00Z'));
     await service.refreshIfDue();
-    expect(global.fetch).toHaveBeenCalledTimes(11);
+    expect(global.fetch).toHaveBeenCalledTimes(16);
   });
 });
 
@@ -278,6 +280,7 @@ describe('catalogue authority across refresh cycles', () => {
           text: async () => JSON.stringify(mainReturnsZero ? { dataList: [{ srNo: '1', category: 'Qualified Institutional Buyers(QIBs)', noOfSharesBid: '999', noOfTotalMeant: '0.00' }] } : nseCatMain),
         };
       }
+      if (url.includes('ipos.markets')) return { ok: false, status: 404, text: async () => '' };
       if (url.includes('/ipo/smeco-ipo')) return { ok: true, text: async () => growwSmeDetail };
       if (url.includes('/ipo/mainco-ipo')) {
         const html = `<script id="__NEXT_DATA__">${JSON.stringify({ props: { pageProps: { ipoData: {
@@ -330,6 +333,255 @@ describe('catalogue authority across refresh cycles', () => {
       expect(nseCatCalls).toBe(callsAfterFreeze);
     } finally {
       service.onModuleDestroy();
+      jest.useRealTimers();
+    }
+  });
+
+  it('uses IPO Guru v3 subscription for SME without hitting Groww detail for subscription and prefers NSE for Mainboard', async () => {
+    const originalEnv = process.env;
+    process.env = {
+      ...originalEnv,
+      IPOGURU_API_KEY: 'guru-v3-key',
+      IPOGURU_DAILY_LIMIT: '10',
+      IPOGURU_MIN_INTERVAL_MINUTES: '55',
+    };
+    const { IpoGuruSubscriptionService } = await import('./ipoguru-subscription.service');
+
+    const mainboard: any = {
+      id: 'mb-1', name: 'Oswal Cables Limited', symbol: 'OSWALCABLE.NS', issueType: 'MAINBOARD',
+      openDate: new Date('2026-12-28'), closeDate: new Date('2026-12-30'),
+      issueSize: 4350000000,
+      metadata: { catalogue: { detailsCheckedAt: '2026-12-29T04:00:00Z', issueSizeChecked: true, financialsChecked: true }, financials: { source: 'GROWW', unit: 'CR', years: [{ year: '2025', revenue: 1, profit: 1, totalAssets: 1 }], checkedAt: '2026-12-29T04:00:00Z' } },
+    };
+    const sme: any = {
+      id: 'sme-1', name: 'Conceptia Technologies Limited', symbol: 'CONCEPTIA.NS', issueType: 'SME',
+      openDate: new Date('2026-12-28'), closeDate: new Date('2026-12-30'),
+      issueSize: 210700000,
+      metadata: { catalogue: { detailsCheckedAt: '2026-12-29T04:00:00Z', issueSizeChecked: true, financialsChecked: true }, financials: { source: 'GROWW', unit: 'CR', years: [{ year: '2025', revenue: 1, profit: 1, totalAssets: 1 }], checkedAt: '2026-12-29T04:00:00Z' } },
+    };
+    const prisma: any = {
+      iPO: {
+        findMany: async () => [mainboard, sme],
+        updateMany: async () => ({}),
+        update: async ({ where, data }: any) => {
+          const target = where.id === 'mb-1' ? mainboard : sme;
+          return Object.assign(target, Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined)));
+        },
+      },
+      gmpSyncState: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        upsert: jest.fn().mockResolvedValue({}),
+        update: jest.fn().mockResolvedValue({}),
+      },
+    };
+    const growwList = `<script id="__NEXT_DATA__">${JSON.stringify({ props: { pageProps: { openDataList: [
+      { companyName: 'Oswal Cables Limited', symbol: 'OSWALCABLE', isSme: false, searchId: 'oswal-cables-ipo', openingDate: '2026-12-28', closingDate: '2026-12-30' },
+      { companyName: 'Conceptia Technologies Limited', symbol: 'CONCEPTIA', isSme: true, searchId: 'conceptia-sme-ipo', openingDate: '2026-12-28', closingDate: '2026-12-30' },
+    ] } } })}</script>`;
+    const nseCurrent = [
+      { companyName: 'Oswal Cables Limited', symbol: 'OSWALCABLE', series: 'EQ', issueStartDate: '28-Dec-2026', issueEndDate: '30-Dec-2026' },
+      { companyName: 'Conceptia Technologies Limited', symbol: 'CONCEPTIA', series: 'SME', issueStartDate: '28-Dec-2026', issueEndDate: '30-Dec-2026' },
+    ];
+    const nseCatMain = {
+      updateTime: 'Updated as on 29-Dec-2026 11:00:00',
+      dataList: [
+        { srNo: '1', category: 'Qualified Institutional Buyers(QIBs)', noOfTotalMeant: '1.4' },
+        { srNo: null, category: 'Total', noOfTotalMeant: '5.5' },
+      ],
+    };
+
+    const calledUrls: string[] = [];
+    global.fetch = jest.fn(async (url: string, init?: any) => {
+      calledUrls.push(url);
+      if (url.includes('ipo-active-category?symbol=OSWALCABLE')) {
+        return { ok: true, text: async () => JSON.stringify(nseCatMain) };
+      }
+      if (url === 'https://www.ipoguru.in/api/v3/sme-ipos?status=open') {
+        expect(init?.headers?.Authorization).toBe('Bearer guru-v3-key');
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: [
+              {
+                slug: 'conceptia-technologies-sme-ipo',
+                name: 'Conceptia Technologies',
+                board: 'sme',
+                status: 'open',
+                open_date: '2026-12-28',
+                close_date: '2026-12-30',
+                nse_symbol: null,
+                total_times: 10.5,
+                qib_times: 2.1,
+                nii_times: 15.0,
+                retail_times: 12.4,
+                updated_at: '2026-12-29T11:05:00+05:30',
+              },
+            ],
+            meta: { data_updated_at: '2026-12-29T11:10:00+05:30' },
+          }),
+        };
+      }
+      if (url.includes('ipos.markets')) return { ok: false, status: 404, text: async () => '' };
+      if (url.includes('/ipo/conceptia-sme-ipo')) {
+        throw new Error('Should not hit Groww detail when IPO Guru already supplied SME subscription');
+      }
+      if (url.includes('groww')) return { ok: true, text: async () => growwList };
+      return { ok: true, text: async () => JSON.stringify(nseCurrent) };
+    }) as any;
+
+    const ipoGuru = new IpoGuruSubscriptionService(prisma);
+    const service = new CatalogueService(prisma, undefined, ipoGuru);
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-29T05:45:00Z')); // 11:15 IST
+    try {
+      await service.refreshIfDue(true);
+      expect(mainboard.metadata.subscription).toMatchObject({ source: 'NSE', totalTimes: 5.5, final: false });
+      expect(sme.metadata.subscription).toMatchObject({ source: 'IPOGURU', totalTimes: 10.5, final: false });
+      expect(sme.metadata.subscription.categories.map((c: any) => c.key)).toEqual(['QIB', 'NII', 'RETAIL', 'TOTAL']);
+      // Mainboard NSE succeeded, so IPO Guru should NOT spend a request on mainboard-ipos!
+      expect(calledUrls.some((u) => u.includes('/api/v3/mainboard-ipos'))).toBe(false);
+      expect(calledUrls).toContain('https://www.ipoguru.in/api/v3/sme-ipos?status=open');
+      expect(calledUrls.some((u) => u.includes('/ipo/conceptia-sme-ipo'))).toBe(false);
+    } finally {
+      service.onModuleDestroy();
+      process.env = originalEnv;
+      jest.useRealTimers();
+    }
+  });
+
+  it('uses nseindia.in, enriches IPO Guru SME with ipos.markets applications, and preserves the 3:00 PM closing-day snapshot', async () => {
+    const originalEnv = process.env;
+    process.env = {
+      ...originalEnv,
+      IPOGURU_API_KEY: 'guru-v3-key',
+      IPOGURU_DAILY_LIMIT: '10',
+      IPOGURU_MIN_INTERVAL_MINUTES: '55',
+      IPOGURU_NON_CLOSE_INTERVAL_MINUTES: '120',
+      IPOGURU_CLOSE_PEAK_INTERVAL_MINUTES: '30',
+    };
+    const { IpoGuruSubscriptionService } = await import('./ipoguru-subscription.service');
+
+    const sme: any = {
+      id: 'sme-3pm', name: 'Conceptia Technologies Limited', symbol: 'CONCEPTIA.NS', issueType: 'SME',
+      openDate: new Date('2026-12-28'), closeDate: new Date('2026-12-30'),
+      issueSize: 210700000,
+      metadata: {
+        catalogue: { detailsCheckedAt: '2026-12-30T04:00:00Z', issueSizeChecked: true, financialsChecked: true },
+        financials: { source: 'GROWW', unit: 'CR', years: [{ year: '2025', revenue: 1, profit: 1, totalAssets: 1 }], checkedAt: '2026-12-30T04:00:00Z' },
+      },
+    };
+    const prisma: any = {
+      iPO: {
+        findMany: async () => [sme],
+        updateMany: async () => ({}),
+        update: async ({ data }: any) => Object.assign(sme, Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined))),
+      },
+      gmpSyncState: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        upsert: jest.fn().mockResolvedValue({}),
+        update: jest.fn().mockResolvedValue({}),
+      },
+    };
+    const growwList = `<script id="__NEXT_DATA__">${JSON.stringify({ props: { pageProps: { openDataList: [
+      { companyName: 'Conceptia Technologies Limited', symbol: 'CONCEPTIA', isSme: true, searchId: 'conceptia-sme-ipo', openingDate: '2026-12-28', closingDate: '2026-12-30' },
+    ] } } })}</script>`;
+    const nseCurrent = [
+      { companyName: 'Conceptia Technologies Limited', symbol: 'CONCEPTIA', series: 'SME', issueStartDate: '28-Dec-2026', issueEndDate: '30-Dec-2026' },
+    ];
+    let ipoGuruTotal = 412.5;
+    let ipoGuruEnabled = true;
+    const seenUrls: Array<{ url: string; referer?: string }> = [];
+
+    global.fetch = jest.fn(async (url: string, init?: any) => {
+      seenUrls.push({ url, referer: init?.headers?.Referer });
+      if (url.includes('ipos.markets/api/v1/subscription/CONCEPTIA.json')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({
+            symbol: 'CONCEPTIA',
+            as_of: '2026-12-30T09:30:00Z',
+            final: false,
+            basis: 'exact',
+            total_offered: 1865600,
+            total_bid: 900000000,
+            total_times: 482.42,
+            categories: {
+              QIB: { offered: null, bid: 50000000, times: null, applications: 42 },
+              NII: { offered: null, bid: 350000000, times: null, applications: 12000 },
+              RII: { offered: null, bid: 500000000, times: null, applications: 95000 },
+            },
+          }),
+        };
+      }
+      if (url === 'https://www.ipoguru.in/api/v3/sme-ipos?status=open') {
+        if (!ipoGuruEnabled) return { ok: false, status: 503 };
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: [{
+              slug: 'conceptia-technologies-sme-ipo',
+              name: 'Conceptia Technologies',
+              board: 'sme',
+              status: 'open',
+              open_date: '2026-12-28',
+              close_date: '2026-12-30',
+              total_times: ipoGuruTotal,
+              qib_times: 110.2,
+              nii_times: 680.4,
+              retail_times: 520.0,
+              updated_at: '2026-12-30T15:00:00+05:30',
+            }],
+          }),
+        };
+      }
+      if (url.includes('groww')) return { ok: true, text: async () => growwList };
+      return { ok: true, text: async () => JSON.stringify(nseCurrent) };
+    }) as any;
+
+    const ipoGuru = new IpoGuruSubscriptionService(prisma);
+    const service = new CatalogueService(prisma, undefined, ipoGuru);
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-30T09:30:00Z')); // 15:00 IST on closeDate!
+    try {
+      await service.refreshIfDue(true);
+      expect(seenUrls.some((s) => s.url === 'https://www.nseindia.in/api/ipo-current-issue' && s.referer === 'https://www.nseindia.in/')).toBe(true);
+      expect(sme.metadata.subscription).toMatchObject({ source: 'IPOGURU', totalTimes: 412.5, final: false });
+      // Enriched with ipos.markets applications & sharesBid without losing IPOGURU times!
+      expect(sme.metadata.subscription.categories.find((c: any) => c.key === 'RETAIL')).toMatchObject({
+        times: 520,
+        sharesBid: 500000000,
+        applications: 95000,
+      });
+      expect(sme.metadata.subscription.categories.find((c: any) => c.key === 'TOTAL')).toMatchObject({
+        times: 412.5,
+        sharesOffered: 1865600,
+        sharesBid: 900000000,
+        applications: 107042,
+      });
+      expect(sme.metadata.subscriptionAt3pm).toMatchObject({
+        source: 'IPOGURU',
+        totalTimes: 412.5,
+        closeDate: '2026-12-30',
+        capturedAt: '2026-12-30T09:30:00.000Z',
+      });
+
+      // 15:15 IST on same close day: exact 15:00 snapshot MUST be preserved (closer to 15:00)!
+      ipoGuruTotal = 600.0;
+      jest.setSystemTime(new Date('2026-12-30T09:45:00Z'));
+      await service.refreshIfDue(true);
+      expect(sme.metadata.subscriptionAt3pm.totalTimes).toBe(412.5);
+      expect(sme.metadata.subscriptionAt3pm.capturedAt).toBe('2026-12-30T09:30:00.000Z');
+      // And ipos.markets standalone (when IPO Guru fails) never creates fake 0.00x SME category rows
+      ipoGuruEnabled = false;
+      sme.metadata.subscription = undefined;
+      jest.setSystemTime(new Date('2026-12-30T10:05:00Z')); // 15:35 IST
+      await service.refreshIfDue(true);
+      expect(sme.metadata.subscription).toMatchObject({ source: 'IPOS_MARKETS', totalTimes: 482.42 });
+      expect(sme.metadata.subscription.categories.map((c: any) => c.key)).toEqual(['TOTAL']);
+    } finally {
+      service.onModuleDestroy();
+      process.env = originalEnv;
       jest.useRealTimers();
     }
   });
